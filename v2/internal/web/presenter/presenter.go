@@ -1,6 +1,8 @@
 package presenter
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -290,7 +292,11 @@ func (p *Presenter) parseAndTranslate(id string, formatLast Format) (jd.JsonNode
 
 	// Translate YAML to JSON
 	if change && p.state.Format == FormatJSON && errJson != nil && errYaml == nil {
-		p.view.SetTextarea(id, nodeYaml.Json())
+		out, err := jsonOutput(nodeYaml)
+		if err != nil {
+			return nil, err
+		}
+		p.view.SetTextarea(id, out)
 		return nodeYaml, nil
 	}
 
@@ -477,10 +483,30 @@ func (p *Presenter) printPatch() {
 
 	var out string
 	if p.state.Format == FormatJSON {
-		out = bNode.Json(metadata...)
+		out, err = jsonOutput(bNode, metadata...)
+		if err != nil {
+			p.view.SetLabel(DiffErrorId, err.Error())
+			p.view.SetTextarea(BJsonId, "")
+			return
+		}
 	} else {
 		out = bNode.Yaml(metadata...)
 	}
 	p.view.SetTextarea(BJsonId, out)
 	p.view.SetLabel(DiffErrorId, "")
+}
+
+// jsonOutput renders a node as JSON. A node read from YAML can hold what
+// JSON cannot represent: an object key which is not a string or a
+// timestamp. That is an error and not a silent conversion.
+func jsonOutput(n jd.JsonNode, options ...jd.Option) (string, error) {
+	out := n.Json(options...)
+	if out == "" || json.Valid([]byte(out)) {
+		return out, nil
+	}
+	_, err := json.Marshal(n)
+	for errors.Unwrap(err) != nil {
+		err = errors.Unwrap(err)
+	}
+	return "", fmt.Errorf("cannot write JSON: %v. Use YAML instead", err)
 }

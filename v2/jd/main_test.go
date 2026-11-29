@@ -32,6 +32,7 @@ func TestMain(t *testing.T) {
 		out            *string
 		outFile        string
 		wantFileHeader string // if set, verify output starts with ^ {"file":"...<this>"}
+		outContains    string // if set, verify output contains this
 	}{{
 		name: "no diff",
 		files: map[string]string{
@@ -116,6 +117,87 @@ func TestMain(t *testing.T) {
 		},
 		args:     []string{"-p", "patch", "a.json"},
 		exitCode: 2,
+	}, {
+		name: "yaml with integer key",
+		files: map[string]string{
+			"a.yaml": "m:\n  100001:\n    name: hello\n",
+			"b.yaml": "m:\n  100001:\n    name: world\n",
+		},
+		args: []string{"-yaml", "a.yaml", "b.yaml"},
+		out: ref(s(
+			`@ ["m",[100001],"name"]`,
+			`- "hello"`,
+			`+ "world"`,
+		)),
+		exitCode:       1,
+		wantFileHeader: "a.yaml",
+	}, {
+		name: "patch yaml with integer key",
+		files: map[string]string{
+			"a.yaml": "m:\n  100001:\n    name: hello\n",
+			"patch": s(
+				`@ ["m",[100001],"name"]`,
+				`- "hello"`,
+				`+ "world"`,
+				`@ ["m",[true]]`,
+				`+ {2:!!timestamp "2026-04-05T00:00:00Z"}`,
+			),
+		},
+		args: []string{"-yaml", "-p", "patch", "a.yaml"},
+		out: ref(s(
+			`m:`,
+			`    true:`,
+			`        2: 2026-04-05T00:00:00Z`,
+			`    100001:`,
+			`        name: world`,
+		)),
+		exitCode: 0,
+	}, {
+		name: "yaml with integer key cannot be translated to json",
+		files: map[string]string{
+			"a.yaml": "100001: hello\n",
+		},
+		args:        []string{"-t", "yaml2json", "a.yaml"},
+		outContains: "cannot write JSON: mapping key 100001 is not a string and cannot be represented in JSON. Use -yaml to write YAML",
+		exitCode:    2,
+	}, {
+		name: "patch with integer key cannot be written as json",
+		files: map[string]string{
+			"a.json": `{"m":{}}`,
+			"patch": s(
+				`@ ["m",[100001]]`,
+				`+ "hello"`,
+			),
+		},
+		args:        []string{"-p", "patch", "a.json"},
+		outContains: "cannot write JSON: mapping key 100001 is not a string and cannot be represented in JSON. Use -yaml to write YAML",
+		exitCode:    2,
+	}, {
+		name: "yaml with integer key cannot be a json patch",
+		files: map[string]string{
+			"a.yaml": "100001: hello\n",
+			"b.yaml": "100001: world\n",
+		},
+		args:        []string{"-yaml", "-f", "patch", "a.yaml", "b.yaml"},
+		outContains: "JSON Pointer does not support object keys that are not strings: 100001",
+		exitCode:    2,
+	}, {
+		name: "yaml with integer key cannot be a json merge patch",
+		files: map[string]string{
+			"a.yaml": "100001: hello\n",
+			"b.yaml": "100001: world\n",
+		},
+		args:        []string{"-yaml", "-f", "merge", "a.yaml", "b.yaml"},
+		outContains: "cannot render as JSON Merge Patch: mapping key 100001 is not a string and cannot be represented in JSON",
+		exitCode:    2,
+	}, {
+		name: "yaml with keys which are the same number",
+		files: map[string]string{
+			"a.yaml": "1: a\n1.0: b\n",
+		},
+		args:        []string{"-yaml", "a.yaml", "a.yaml"},
+		outContains: `yaml: line 2: mapping key "1.0" is the same key as "1" at line 1`,
+		exitCode:    2,
 	}}
 
 	testName := t.Name()
@@ -160,6 +242,9 @@ func TestMain(t *testing.T) {
 					}
 					outStr = outStr[headerEnd+1:]
 				}
+			}
+			if tc.outContains != "" && !strings.Contains(outStr, tc.outContains) {
+				t.Errorf("wanted out containing %q. got %q", tc.outContains, outStr)
 			}
 			if tc.out != nil {
 				if outStr != *tc.out {

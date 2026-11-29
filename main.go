@@ -2,6 +2,8 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -472,7 +474,10 @@ func printPatchV2(p, a string, options []v2.Option) {
 	if *yaml {
 		out = bNode.Yaml(options...)
 	} else {
-		out = bNode.Json(options...)
+		out, err = jsonOutput(bNode, options...)
+		if err != nil {
+			errorAndExit(err)
+		}
 	}
 	if *output == "" {
 		fmt.Print(out)
@@ -582,7 +587,10 @@ func printTranslationV2(a string) {
 		if err != nil {
 			errorAndExit(err)
 		}
-		out = node.Json()
+		out, err = jsonOutput(node)
+		if err != nil {
+			errorAndExit(err)
+		}
 	default:
 		errorfAndExit("unsupported translation: %q", *translate)
 	}
@@ -592,6 +600,21 @@ func printTranslationV2(a string) {
 		os.WriteFile(*output, []byte(out), 0644)
 	}
 	os.Exit(0)
+}
+
+// jsonOutput renders a node as JSON. A node read from YAML can hold what
+// JSON cannot represent: an object key which is not a string or a
+// timestamp. That is an error and not a silent conversion.
+func jsonOutput(n v2.JsonNode, options ...v2.Option) (string, error) {
+	out := n.Json(options...)
+	if out == "" || json.Valid([]byte(out)) {
+		return out, nil
+	}
+	_, err := json.Marshal(n)
+	for errors.Unwrap(err) != nil {
+		err = errors.Unwrap(err)
+	}
+	return "", fmt.Errorf("cannot write JSON: %v. Use -yaml to write YAML", err)
 }
 
 func errorAndExit(err error) {
