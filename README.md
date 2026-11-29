@@ -360,6 +360,7 @@ PathElement ::= JsonString        // Object key: "foo"
               | EmptyArray        // List marker: [] 
               | ObjectWithKeys    // Set keys: {"id":"value"}
               | ArrayWithObject   // Multiset: [{}] or [{"id":"value"}]
+              | ArrayWithScalar   // Non-string key (YAML): [100001], [true], [null]
 ```
 
 *Note: Railroad diagram at /ebnf.png needs updating for v2 format.*
@@ -375,6 +376,7 @@ PathElement ::= JsonString        // Object key: "foo"
 | `{"id":"val"}` | Match objects by specific key | `["users",{"id":"123"}]` |
 | `[{}]` | Treat as multiset (ignore order, count duplicates) | `["counts",[{}]]` |
 | `[{"key":"val"}]` | Match multiset objects by key | `["items",[{"id":"456"}]]` |
+| `[100001]`, `[true]`, `[null]` | Object field access by a key which is not a string (YAML only) | `["ids",[100001],"name"]` |
 
 ### Line Types
 
@@ -471,6 +473,34 @@ The path syntax directly corresponds to PathOption targeting:
 - Diff path `["scores",[{}]]` ↔ PathOption `{"@":["scores"],"^":["MULTISET"]}`
 
 This allows fine-grained control over how different parts of your data structures are compared and diffed.
+
+### YAML keys which are not strings
+
+YAML allows any scalar as a mapping key: numbers, booleans, null and timestamps. JSON only allows strings. jd keeps such keys as they are. A path selects one with an array holding the key, so it cannot be confused with a string key (`"100001"`) or an array index (`100001`):
+
+```yaml
+# a.yaml
+projectSettingHashMap:
+  100001:
+    name: hello
+```
+
+```diff
+$ jd -yaml a.yaml b.yaml
+@ ["projectSettingHashMap",[100001],"name"]
+- "hello"
++ "world"
+@ ["projectSettingHashMap",[100002]]
++ {"name":"new"}
+```
+
+`jd -yaml -p` writes the key back as `100001:`, not `"100001":`.
+
+- A value in a diff which has such a key is written with the key bare: `+ {100001:{"name":"hello"}}`. A timestamp is written `!!timestamp "2026-04-05T00:00:00Z"`. Everything else is JSON as before.
+- Numbers are compared by value, so `1` and `1.0` are the same key and a mapping with both is an error. `100001` and `"100001"` are different keys.
+- JSON cannot represent these keys. Asking for JSON output (`-t yaml2json`, `-f patch`, `-f merge`, or `-p` without `-yaml`) is an error and not a conversion to strings.
+
+See [spec/yaml.md](spec/yaml.md) for the definition and [doc/yaml-model.md](doc/yaml-model.md) for the design.
 
 ## Cookbook
 
