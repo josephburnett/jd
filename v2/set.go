@@ -135,11 +135,16 @@ func (s jsonSet) patch(
 	if ok && len(rest) > 0 {
 		// Recurse into a specific object.
 		lookingFor := jsonObject(pathSetKeys).ident(opts)
-		for _, v := range s {
-			if o, ok := v.(jsonObject); ok {
+		for i, v := range s {
+			if o, ok := v.(mappingNode); ok {
 				id := o.pathIdent(jsonObject(pathSetKeys), opts)
 				if id == lookingFor {
-					v.patch(append(pathBehind, n), rest, before, oldValues, newValues, after, strategy)
+					patched, err := v.patch(append(pathBehind, n), rest, before, oldValues, newValues, after, strategy)
+					if err == nil {
+						// An object is patched in place but becomes a
+						// new node when it gains a non-string key.
+						s[i] = patched
+					}
 					return s, nil
 				}
 			}
@@ -155,7 +160,7 @@ func (s jsonSet) patch(
 	aMap := make(map[[8]byte]JsonNode)
 	for _, v := range s {
 		var hc [8]byte
-		if o, ok := v.(jsonObject); ok {
+		if o, ok := v.(mappingNode); ok {
 			// Hash objects by their identitiy.
 			hc = o.ident(opts)
 		} else {
@@ -166,7 +171,7 @@ func (s jsonSet) patch(
 	}
 	for _, v := range oldValues {
 		var hc [8]byte
-		if o, ok := v.(jsonObject); ok {
+		if o, ok := v.(mappingNode); ok {
 			// Find objects by their identitiy.
 			hc = o.ident(opts)
 		} else {
@@ -189,7 +194,7 @@ func (s jsonSet) patch(
 	}
 	for _, v := range newValues {
 		var hc [8]byte
-		if o, ok := v.(jsonObject); ok {
+		if o, ok := v.(mappingNode); ok {
 			// Hash objects by their identitiy.
 			hc = o.ident(opts)
 		} else {
@@ -300,7 +305,11 @@ func (p *setDiffProcessor) processsetObjectDiffEvent(event setObjectDiffEvent) {
 	p.debugLog("Processing set object diff: %s -> %s", event.OldObject.Json(), event.NewObject.Json())
 
 	// For set object diffs, we need to create a path with PathSetKeys
-	o1, _ := event.OldObject.(jsonObject)
+	var o1 jsonObject
+	if m, ok := event.OldObject.(mappingNode); ok {
+		// Set keys are strings.
+		o1 = m.stringKeys()
+	}
 	setKeysPath := newPathSetKeys(o1, p.opts)
 	subPath := append(p.path.clone(), setKeysPath)
 
@@ -344,7 +353,7 @@ func generateSetdiffEvents(s1, s2 jsonSet, opts *options) []diffEvent {
 	s1Map := make(map[[8]byte]JsonNode)
 	for _, v := range s1 {
 		var hc [8]byte
-		if o, ok := v.(jsonObject); ok {
+		if o, ok := v.(mappingNode); ok {
 			// Hash objects by their identity
 			hc = o.ident(opts)
 		} else {
@@ -357,7 +366,7 @@ func generateSetdiffEvents(s1, s2 jsonSet, opts *options) []diffEvent {
 	s2Map := make(map[[8]byte]JsonNode)
 	for _, v := range s2 {
 		var hc [8]byte
-		if o, ok := v.(jsonObject); ok {
+		if o, ok := v.(mappingNode); ok {
 			// Hash objects by their identity
 			hc = o.ident(opts)
 		} else {
@@ -392,8 +401,8 @@ func generateSetdiffEvents(s1, s2 jsonSet, opts *options) []diffEvent {
 			})
 		} else {
 			// Check for object diffs with same identity
-			o1, isObject1 := v1.(jsonObject)
-			o2, isObject2 := v2.(jsonObject)
+			o1, isObject1 := v1.(mappingNode)
+			o2, isObject2 := v2.(mappingNode)
 			if isObject1 && isObject2 && !o1.equals(o2, opts) {
 				// Sub diff objects with same identity
 				events = append(events, setObjectDiffEvent{

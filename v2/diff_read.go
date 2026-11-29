@@ -126,11 +126,7 @@ func readDiff(s string) (Diff, error) {
 				}
 				diff = append(diff, de)
 			}
-			p, err := ReadJsonString(dl[1:])
-			if err != nil {
-				return errorfAt(i, "Invalid path. %v", err.Error())
-			}
-			path, err := NewPath(p)
+			path, err := readPath(dl[1:])
 			if err != nil {
 				return errorAt(i, err)
 			}
@@ -156,14 +152,14 @@ func readDiff(s string) (Diff, error) {
 			switch {
 			case state == AT || state == BEFORE:
 				// Accumulate before context
-				b, err := ReadJsonString(dl[1:])
+				b, err := readValue(dl[1:])
 				if err != nil {
 					return errorfAt(i, "Invalid context. %v", err.Error())
 				}
 				de.Before = append(de.Before, b)
 				state = BEFORE
 			case state == ADD || state == REMOVE || state == AFTER:
-				a, err := ReadJsonString(dl[1:])
+				a, err := readValue(dl[1:])
 				if err != nil {
 					return errorfAt(i, "Invalid context. %v", err.Error())
 				}
@@ -174,14 +170,14 @@ func readDiff(s string) (Diff, error) {
 				return errorfAt(i, "Invalid context. Must preceed or follow + or -")
 			}
 		case "-":
-			v, err := ReadJsonString(dl[1:])
+			v, err := readValue(dl[1:])
 			if err != nil {
 				return errorfAt(i, "Invalid value. %v", err.Error())
 			}
 			de.Remove = append(de.Remove, v)
 			state = REMOVE
 		case "+":
-			v, err := ReadJsonString(dl[1:])
+			v, err := readValue(dl[1:])
 			if err != nil {
 				return errorfAt(i, "Invalid value. %v", err.Error())
 			}
@@ -209,6 +205,26 @@ func readDiff(s string) (Diff, error) {
 		diff = append(diff, de)
 	}
 	return diff, nil
+}
+
+// readValue reads a value as it appears in a diff: JSON, or the jd value
+// notation for a value which only YAML can represent. The error for a
+// value which is neither is the JSON error.
+func readValue(s string) (JsonNode, error) {
+	n, jsonErr := ReadJsonString(s)
+	if jsonErr == nil {
+		return n, nil
+	}
+	v, err := parseNotation(s)
+	if err != nil {
+		return nil, jsonErr
+	}
+	n, err = NewJsonNode(v)
+	if err != nil {
+		// For example a number which is too large.
+		return nil, jsonErr
+	}
+	return n, nil
 }
 
 func checkDiffElement(de DiffElement) error {

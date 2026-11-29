@@ -3,6 +3,7 @@ package jd
 import (
 	"encoding/json"
 	"fmt"
+	"time"
 )
 
 // JsonNode is a JSON value, collection of values, or a void representing
@@ -10,9 +11,19 @@ import (
 // or Null. Collections can be an Object, native JSON array, ordered
 // List, unordered Set or Multiset. JsonNodes are created with the
 // NewJsonNode function or ReadJson* and ReadYaml* functions.
+//
+// A JsonNode read from YAML can also hold what only YAML can represent:
+// an Object with keys which are not strings (numbers, booleans, null
+// and timestamps) and timestamp values. Such a node is never created
+// from JSON.
 type JsonNode interface {
 
-	// Json renders a JsonNode as a JSON string.
+	// Json renders a JsonNode as a JSON string. A node which holds
+	// what only YAML can represent has no JSON form. It is rendered
+	// in the notation of the jd format instead, which writes
+	// non-string keys bare, for example {100001:"a"}. That is not
+	// valid JSON. Use json.Marshal on the node to get an error
+	// instead.
 	Json(renderOptions ...Option) string
 
 	// Yaml renders a JsonNode as a YAML string in block format.
@@ -56,7 +67,9 @@ type jsonNodeInternals interface {
 // function source for supported types and conversions. Slices are always
 // placed into native JSON Arrays and interpretated as Lists, Sets or
 // Multisets based on Metadata provided during Equals and Diff
-// operations.
+// operations. A map[interface{}]interface{} can have keys of the types
+// a YAML decoder produces: string, int, int64, uint64, float64, bool,
+// nil and time.Time. Two keys which are the same number are an error.
 func NewJsonNode(n interface{}) (JsonNode, error) {
 	switch t := n.(type) {
 	case map[string]interface{}:
@@ -74,11 +87,20 @@ func NewJsonNode(n interface{}) (JsonNode, error) {
 		}
 		return m, nil
 	case map[interface{}]interface{}:
-		m := newJsonObject()
+		m := make(yamlMapping, len(t))
+		allStrings := true
 		for k, v := range t {
-			s, ok := k.(string)
-			if !ok {
-				return nil, fmt.Errorf("unsupported key type %T", k)
+			key, err := newMappingKey(k)
+			if err != nil {
+				return nil, err
+			}
+			if _, ok := m[key]; ok {
+				// Never drop a pair. For example 1 and 1.0 are
+				// different Golang keys but the same number.
+				return nil, fmt.Errorf("duplicate key %v", key.notation())
+			}
+			if key.kind != keyString {
+				allStrings = false
 			}
 			n, ok := v.(JsonNode)
 			if !ok {
@@ -88,9 +110,14 @@ func NewJsonNode(n interface{}) (JsonNode, error) {
 				}
 				n = e
 			}
-			m[s] = n
+			m[key] = n
+		}
+		if allStrings {
+			return m.stringKeys(), nil
 		}
 		return m, nil
+	case yamlMapping:
+		return t, nil
 	case jsonObject:
 		return t, nil
 	case []interface{}:
@@ -128,6 +155,10 @@ func NewJsonNode(n interface{}) (JsonNode, error) {
 	case bool:
 		return jsonBool(t), nil
 	case jsonBool:
+		return t, nil
+	case time.Time:
+		return newYamlTimestamp(t), nil
+	case yamlTimestamp:
 		return t, nil
 	case nil:
 		return jsonNull(nil), nil

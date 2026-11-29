@@ -1,7 +1,10 @@
 package jd
 
 import (
+	"encoding/json"
+	"math"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -395,4 +398,199 @@ func generateRandomOptions(seed uint8, a, b JsonNode) []Option {
 	}
 
 	return options
+}
+
+var yamlCorpus = []string{
+	"a: 1\n",
+	"1: a\n",
+	"100001:\n  name: hello\n  alert: true\n",
+	"100001:\n  name: world\n100002: {}\n",
+	"true: 1\nfalse: 2\nnull: 3\n",
+	"1.5: a\n-2: b\n1e3: c\n",
+	"2026-04-05: a\nb: 2001-12-14t21:59:43.10-05:00\n",
+	"- {1: a}\n- {2: b, id: x}\n- [3, {true: null}]\n",
+	"a:\n  - id: x\n    1: one\n  - id: y\n    2: two\n",
+	"{a: {1: {2: {3: [x, y]}}}}\n",
+	"9007199254740993: a\n18446744073709551615: b\n",
+	"\"1\": a\n",
+	"[]\n",
+	"{}\n",
+	"~\n",
+}
+
+// FuzzYaml checks documents which use what only YAML has: a diff is
+// rendered, read back and applied, and values and documents survive
+// being written and read.
+func FuzzYaml(f *testing.F) {
+	for _, a := range yamlCorpus {
+		for _, b := range yamlCorpus {
+			for optionSeed := uint8(0); optionSeed < 4; optionSeed++ {
+				f.Add(a, b, optionSeed)
+			}
+		}
+	}
+	f.Fuzz(fuzzYaml)
+}
+
+func fuzzYaml(t *testing.T, aStr, bStr string, optionSeed uint8) {
+	a, err := ReadYamlString(aStr)
+	if err != nil || hasUnsupportedNumber(a) {
+		return
+	}
+	b, err := ReadYamlString(bStr)
+	if err != nil || hasUnsupportedNumber(b) {
+		return
+	}
+	var options []Option
+	switch optionSeed % 4 {
+	case 1:
+		options = []Option{SET}
+	case 2:
+		options = []Option{MULTISET}
+	case 3:
+		options = []Option{SetKeys("id")}
+	}
+	for _, n := range []JsonNode{a, b} {
+		// A value survives the notation of a diff.
+		notation := n.Json()
+		read, err := readValue(notation)
+		if err != nil {
+			t.Errorf("could not read %q: %v", notation, err)
+			return
+		}
+		if !read.Equals(n) || read.Json() != notation {
+			t.Errorf("read %q as %q", notation, read.Json())
+			return
+		}
+		// The notation is JSON exactly when the value is.
+		_, strictErr := json.Marshal(n)
+		if !isVoid(n) && json.Valid([]byte(notation)) != (strictErr == nil) {
+			t.Errorf("notation %q and json.Marshal error %v disagree", notation, strictErr)
+			return
+		}
+		// A document survives being written as YAML. The YAML library
+		// cannot read a mapping with both 1 and "1" so skip those.
+		yaml := n.Yaml()
+		if reread, err := ReadYamlString(yaml); err == nil && !isVoid(n) && !reread.Equals(n) {
+			t.Errorf("wrote %q as %q which reads as %q", notation, yaml, reread.Json())
+			return
+		}
+		// Equal values hash the same.
+		o := refine(newOptions(options), nil)
+		if read.hashCode(o) != n.hashCode(o) {
+			t.Errorf("hash of %q is not stable", notation)
+			return
+		}
+	}
+	diff := a.Diff(b, options...)
+	rendered := diff.Render(options...)
+	read, err := ReadDiffString(rendered)
+	if err != nil {
+		t.Errorf("could not read diff %q: %v", rendered, err)
+		return
+	}
+	if again := read.Render(); again != diff.Render() && len(options) == 0 {
+		t.Errorf("diff %q reads and renders as %q", diff.Render(), again)
+		return
+	}
+	fresh, _ := ReadYamlString(aStr)
+	patched, err := fresh.Patch(read)
+	if err != nil {
+		if optionSeed%4 == 3 {
+			// Objects with the same set keys are not patchable.
+			return
+		}
+		t.Errorf("applying %q to %q failed: %v", rendered, a.Json(), err)
+		return
+	}
+	if !patched.Equals(b, options...) {
+		if optionSeed%4 == 3 {
+			return
+		}
+		t.Errorf("applying %q to %q gave %q. Want %q", rendered, a.Json(), patched.Json(), b.Json())
+	}
+}
+
+// hasUnsupportedNumber returns true for numbers which cannot be rendered
+// (infinity and not-a-number), which panic as they did before.
+func hasUnsupportedNumber(n JsonNode) bool {
+	switch n := n.(type) {
+	case jsonNumber:
+		return math.IsNaN(float64(n)) || math.IsInf(float64(n), 0)
+	case jsonArray:
+		for _, e := range n {
+			if hasUnsupportedNumber(e) {
+				return true
+			}
+		}
+	case jsonObject:
+		for _, e := range n {
+			if hasUnsupportedNumber(e) {
+				return true
+			}
+		}
+	case yamlMapping:
+		for _, e := range n {
+			if hasUnsupportedNumber(e) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// FuzzNotation checks that the value notation of a diff is JSON plus
+// values which only YAML can represent, and nothing else: it reads all
+// JSON as the same value, and anything else it reads is not JSON
+// because of a non-string key or a timestamp.
+func FuzzNotation(f *testing.F) {
+	for _, s := range corpus {
+		f.Add(s)
+	}
+	for _, s := range []string{
+		`{1:"a"}`,
+		`{"a":[{true:null,null:[1.5,{-2:{}}]}]}`,
+		`!!timestamp "2026-04-05T00:00:00Z"`,
+		`{!!timestamp "2001-12-14T21:59:43.1-05:00":!!timestamp "2026-04-05T00:00:00Z"}`,
+		`{9007199254740993:1e3,1e3:" "}`,
+		`[[[{"a":{"b":1}}]]]`,
+		`{"a":1,"a":2}`,
+		`1E1000`,
+		`{1:1E1000}`,
+	} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		v, err := parseNotation(s)
+		want, jsonErr := ReadJsonString(s)
+		if err != nil {
+			if jsonErr == nil && !isVoid(want) && !strings.Contains(err.Error(), "duplicate key") {
+				t.Errorf("JSON %q is not notation: %v", s, err)
+			}
+			return
+		}
+		n, err := NewJsonNode(v)
+		if err != nil {
+			// For example a number which is too large. It is then not
+			// read as a value at all.
+			if _, err := readValue(s); err == nil {
+				t.Errorf("readValue(%q) read a value which is not a node", s)
+			}
+			return
+		}
+		if jsonErr == nil {
+			if !n.Equals(want) || n.Json() != want.Json() {
+				t.Errorf("JSON %q read as %q", s, n.Json())
+			}
+			return
+		}
+		if _, err := json.Marshal(n); err == nil {
+			t.Errorf("%q is not JSON but was read as the JSON value %q", s, n.Json())
+		}
+		// The value is written and read as the same value.
+		read, err := readValue(n.Json())
+		if err != nil || !read.Equals(n) {
+			t.Errorf("%q written as %q which reads as %v %v", s, n.Json(), read, err)
+		}
+	})
 }

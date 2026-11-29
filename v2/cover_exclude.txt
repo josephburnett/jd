@@ -56,7 +56,7 @@ metadata.go:.*	merge
 metadata.go:.*	Options
 
 # DiffElement.Render — json.Marshal error on known-valid options + metadata skip logic
-diff_write.go:52:	Render
+diff_write.go:53:	Render
 
 # Defensive guards — unreachable default cases and panic paths.
 # These protect against future mistakes in closed type switches
@@ -73,7 +73,7 @@ multiset.go:.*	ProcessEvents
 colorStringMarshal
 renderJson
 node_read.go:.*	unmarshal
-diff_write.go:198:	Render
+diff_write.go:187:	Render
 
 # readPointer — NewJsonNode error unreachable (accepts int and string)
 readPointer

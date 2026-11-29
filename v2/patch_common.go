@@ -30,6 +30,18 @@ func patch(
 			return patchErrExpectColl(node, pathAhead[0])
 		}
 		next, _, rest := pathAhead.next()
+		if scalarKey, ok := next.(PathScalarKey); ok {
+			// Create a mapping for a non-string key.
+			m := yamlMapping{}
+			value, err := node.patch(append(pathBehind.clone(), scalarKey), rest, before, oldValues, newValues, after, strategy)
+			if err != nil {
+				return nil, err
+			}
+			if !isVoid(value) || len(rest) > 0 {
+				m[scalarKey.key] = value
+			}
+			return m, nil
+		}
 		key, ok := next.(PathKey)
 		if !ok {
 			return nil, fmt.Errorf("merge patch path must be composed of only strings: found %T", next)

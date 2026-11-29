@@ -51,6 +51,11 @@ fuzz : validate-toolchain
 fuzz-indef: validate-toolchain
 	cd v2 ; go test . -fuzz=FuzzJd
 
+.PHONY : fuzz-yaml
+fuzz-yaml : validate-toolchain
+	cd v2 ; go test . -fuzz=FuzzYaml -fuzztime=5m
+	cd v2 ; go test . -fuzz=FuzzNotation -fuzztime=1m
+
 # Compare this build with another build of jd over a corpus of documents,
 # diffs and options: make compat OLD=/path/to/old/jd
 .PHONY : compat

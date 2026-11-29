@@ -18,7 +18,7 @@ func (o jsonObject) Json(_ ...Option) string {
 }
 
 func (o jsonObject) MarshalJSON() ([]byte, error) {
-	return []byte(o.Json()), nil
+	return marshalJsonStrict(o.raw())
 }
 
 func (o jsonObject) Yaml(_ ...Option) string {
@@ -41,6 +41,9 @@ func (o1 jsonObject) Equals(n JsonNode, opts ...Option) bool {
 func (o1 jsonObject) equals(n JsonNode, o *options) bool {
 	o2, ok := n.(jsonObject)
 	if !ok {
+		if m2, ok := n.(yamlMapping); ok {
+			return m2.equals(o1, o)
+		}
 		return false
 	}
 	if len(o1) != len(o2) {
@@ -127,6 +130,11 @@ func (o1 jsonObject) diff(
 	strategy patchStrategy,
 ) Diff {
 	o2, ok := n.(jsonObject)
+	if _, isMapping := n.(yamlMapping); isMapping {
+		// The other side has non-string keys - diff as mappings
+		m1, _ := asMapping(o1)
+		return m1.diff(n, path, opts, strategy)
+	}
 	if !ok {
 		// Different types - use simple replace event
 		events := generateSimpleEvents(o1, n, opts)
@@ -166,6 +174,12 @@ func (o jsonObject) patch(
 	}
 	// Recursive case
 	n, _, rest := pathAhead.next()
+	if _, ok := n.(PathScalarKey); ok {
+		// A non-string key turns the object into a mapping. The
+		// caller must keep the returned node.
+		m, _ := asMapping(o)
+		return m.patch(pathBehind, pathAhead, before, oldValues, newValues, after, strategy)
+	}
 	pe, ok := n.(PathKey)
 	if !ok {
 		return nil, fmt.Errorf(

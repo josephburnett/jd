@@ -3,6 +3,7 @@ package jd
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 )
@@ -81,7 +82,7 @@ func (d DiffElement) Render(opts ...Option) string {
 		}
 	}
 	b.WriteString("@ ")
-	b.Write([]byte(d.Path.JsonNode().Json()))
+	b.WriteString(d.Path.render())
 	b.WriteString("\n")
 
 	// Check if this is a single string diff. If COLOR_WORDS is set, compute the common
@@ -110,10 +111,7 @@ func (d DiffElement) Render(opts ...Option) string {
 		if isVoid(before) {
 			b.WriteString("[\n")
 		} else {
-			beforeJson, err := json.Marshal(before)
-			if err != nil {
-				panic(err)
-			}
+			beforeJson := marshalValue(before)
 			b.WriteString("  ")
 			b.Write(beforeJson)
 			b.WriteString("\n")
@@ -132,10 +130,7 @@ func (d DiffElement) Render(opts ...Option) string {
 			if isColor {
 				b.WriteString(colorRed)
 			}
-			oldValueJson, err := json.Marshal(oldValue)
-			if err != nil {
-				panic(err)
-			}
+			oldValueJson := marshalValue(oldValue)
 			b.WriteString("- ")
 			b.Write(oldValueJson)
 			b.WriteString("\n")
@@ -167,10 +162,7 @@ func (d DiffElement) Render(opts ...Option) string {
 			if isColor {
 				b.WriteString(colorGreen)
 			}
-			newValueJson, err := json.Marshal(newValue)
-			if err != nil {
-				panic(err)
-			}
+			newValueJson := marshalValue(newValue)
 			b.WriteString("+ ")
 			b.Write(newValueJson)
 			b.WriteString("\n")
@@ -183,10 +175,7 @@ func (d DiffElement) Render(opts ...Option) string {
 		if isVoid(after) {
 			b.WriteString("]\n")
 		} else {
-			afterJson, err := json.Marshal(after)
-			if err != nil {
-				panic(err)
-			}
+			afterJson := marshalValue(after)
 			b.WriteString("  ")
 			b.Write(afterJson)
 			b.WriteString("\n")
@@ -224,6 +213,11 @@ func (d Diff) RenderPatch() (string, error) {
 	}
 	patch := []patchElement{}
 	for _, element := range d {
+		for _, pe := range element.Path {
+			if k, ok := pe.(PathScalarKey); ok {
+				return "", fmt.Errorf("JSON Pointer does not support object keys that are not strings: %v", k)
+			}
+		}
 		path, err := writePointer(element.Path.JsonNode().(jsonArray))
 		if err != nil {
 			return "", err
@@ -315,8 +309,12 @@ func (d Diff) RenderPatch() (string, error) {
 		}
 	}
 	patchJson, err := json.Marshal(patch)
-	if err != nil { //jd:nocover — patchElement fields are all JSON-safe types
-		return "", err
+	if err != nil {
+		var notJSON errNotJSON
+		if errors.As(err, &notJSON) {
+			return "", fmt.Errorf("cannot render as JSON Patch: %v", notJSON)
+		}
+		return "", err //jd:nocover — patchElement fields are otherwise JSON-safe types
 	}
 	return string(patchJson), nil
 }
@@ -340,5 +338,12 @@ func (d Diff) RenderMerge() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return mergePatch.Json(), nil
+	out := mergePatch.Json()
+	if out != "" && !json.Valid([]byte(out)) {
+		// Only a value which JSON cannot represent renders as
+		// something other than JSON.
+		_, err := marshalJsonStrict(mergePatch.raw())
+		return "", fmt.Errorf("cannot render as JSON Merge Patch: %v", err)
+	}
+	return out, nil
 }

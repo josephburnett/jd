@@ -132,8 +132,8 @@ func sameContainerType(n1, n2 JsonNode, opts *options) bool {
 	c1 := dispatch(n1, opts)
 	c2 := dispatch(n2, opts)
 	switch c1.(type) {
-	case jsonObject:
-		if _, ok := c2.(jsonObject); ok {
+	case jsonObject, yamlMapping:
+		if isMapping(c2) {
 			return true
 		}
 	case jsonList:

@@ -18,11 +18,21 @@ func TestNewJsonNodeTypes(t *testing.T) {
 		t.Errorf("got %v", n.Json())
 	}
 
-	// map[interface{}]interface{} with non-string key
-	badMap := map[interface{}]interface{}{42: "value"}
+	// map[interface{}]interface{} with non-string key (YAML only)
+	intMap := map[interface{}]interface{}{42: "value"}
+	n, err = NewJsonNode(intMap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.Yaml() != "42: value\n" {
+		t.Errorf("got %v", n.Yaml())
+	}
+
+	// map[interface{}]interface{} with a key which is not a scalar
+	badMap := map[interface{}]interface{}{[2]int{4, 2}: "value"}
 	_, err = NewJsonNode(badMap)
 	if err == nil {
-		t.Fatal("expected error for non-string key")
+		t.Fatal("expected error for unsupported key type")
 	}
 
 	// Direct jsonObject passthrough
