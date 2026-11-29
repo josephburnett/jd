@@ -29,6 +29,7 @@ Paths are sequences of path elements that navigate the document tree:
 3. **{}**: Set operation marker
 4. **[]**: List/multiset operation marker
 5. **{"key":"value"}**: Object matching by specific keys
+6. **[scalar]**: Object property key which is not a string (YAML only, see [yaml.md](yaml.md))
 
 ## Diff Generation
 

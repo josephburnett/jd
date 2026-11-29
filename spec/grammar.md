@@ -105,6 +105,13 @@ ObjectKey = JsonString
 ; Examples: "name", "user_id", "nested.key"
 ```
 
+A key which is not a string exists only in YAML. It is written as an array
+holding the key. See [yaml.md](yaml.md).
+```abnf
+ScalarKey = "[" (JsonNumber / JsonBool / JsonNull / Timestamp) "]"
+; Examples: [100001], [true], [null]
+```
+
 ### Array Indices
 ```abnf
 ArrayIndex = JsonNumber

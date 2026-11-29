@@ -9,6 +9,7 @@ This directory contains the formal specification for the structural JSON diff fo
 - **[grammar.md](grammar.md)** - ABNF grammar definition for parsing and generation
 - **[semantics.md](semantics.md)** - Semantic definitions for diff operations and data structures
 - **[errors.md](errors.md)** - Error handling procedures and taxonomy
+- **[yaml.md](yaml.md)** - Optional extension for YAML values which JSON does not have: non-string keys and timestamps
 
 ### Reference Materials
 - **[examples.md](examples.md)** - Complete examples covering all features and edge cases

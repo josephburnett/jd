@@ -108,6 +108,7 @@ Paths use JSON array syntax to specify document locations:
 - `[0]` - Array index access
 - `[{}]` - Set operation on array
 - `[{"id":"value"}]` - Object matching by key
+- `[[100001]]` - Object property access by a key which is not a string (YAML only, see [yaml.md](yaml.md))
 
 ### 3.3 Content Lines
 
