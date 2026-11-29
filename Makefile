@@ -51,6 +51,17 @@ fuzz : validate-toolchain
 fuzz-indef: validate-toolchain
 	cd v2 ; go test . -fuzz=FuzzJd
 
+# Compare this build with another build of jd over a corpus of documents,
+# diffs and options: make compat OLD=/path/to/old/jd
+.PHONY : compat
+compat : validate-toolchain
+ifndef OLD
+	$(error Set OLD to the jd binary to compare against)
+endif
+	mkdir -p release
+	cd v2 ; go build -o ../release/jd-compat-new ./jd
+	cd v2 ; go run ./internal/compat -old $(abspath $(OLD)) -new ../release/jd-compat-new
+
 .PHONY : cover
 cover : validate-toolchain
 	cd v2 ; go test -coverprofile=coverage.out . ./jd
