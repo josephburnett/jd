@@ -17,6 +17,36 @@ func toJsonNodes(values []interface{}) []JsonNode {
 	return nodes
 }
 
+type countedNumber struct {
+	jsonNumber
+	comparisons *int
+}
+
+func (n countedNumber) Equals(other JsonNode, _ ...Option) bool {
+	(*n.comparisons)++
+	return n.jsonNumber == other.(countedNumber).jsonNumber
+}
+
+func TestLCSLocalizedChange(t *testing.T) {
+	const size = 1200
+	comparisons := 0
+	left, right := make([]JsonNode, size), make([]JsonNode, size)
+	for i := range left {
+		left[i] = countedNumber{jsonNumber(i), &comparisons}
+		right[i] = left[i]
+	}
+	// Repeating the preceding value makes two alignments equally long.
+	const changed = size / 2
+	right[changed] = right[changed-1]
+	pairs := newLcs(left, right).IndexPairs()
+	if len(pairs) != size-1 || pairs[changed-1] != (indexPair{changed - 1, changed}) {
+		t.Fatalf("unexpected LCS for a single replacement: %v", pairs)
+	}
+	if comparisons > 6*size {
+		t.Fatalf("one change in %d elements took %d comparisons", size, comparisons)
+	}
+}
+
 func TestLCS(t *testing.T) {
 	cases := []struct {
 		left       []JsonNode
@@ -111,8 +141,9 @@ func TestLCS(t *testing.T) {
 }
 
 func TestLCSContextCancellation(t *testing.T) {
-	left := []JsonNode{jsonString("a"), jsonString("b"), jsonString("c")}
-	right := []JsonNode{jsonString("b"), jsonString("c"), jsonString("d")}
+	comparisons := 0
+	left := []JsonNode{countedNumber{1, &comparisons}}
+	right := []JsonNode{countedNumber{1, &comparisons}}
 
 	lcs := newLcs(left, right)
 
@@ -129,6 +160,9 @@ func TestLCSContextCancellation(t *testing.T) {
 	_, err = lcs2.ValuesContext(ctx)
 	if err == nil {
 		t.Fatal("expected error from cancelled context")
+	}
+	if comparisons != 0 {
+		t.Fatalf("cancelled LCS compared %d elements", comparisons)
 	}
 }
 
