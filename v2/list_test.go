@@ -515,6 +515,16 @@ func TestListPatch(t *testing.T) {
 			`]`,
 		),
 	}, {
+		// add at index len(list) appends
+		a: `[1]`,
+		b: `[1,2]`,
+		diff: ss(
+			`@ [1]`,
+			`  1`,
+			`+ 2`,
+			`]`,
+		),
+	}, {
 		a: `[[]]`,
 		b: `[{}]`,
 		diff: ss(
@@ -963,12 +973,75 @@ func TestListPatchError(t *testing.T) {
 			`+ 25`,
 			`  999`, // fabricated after context - should be 30
 		),
+	}, {
+		// negative index other than -1
+		a: `[1,2]`,
+		diff: ss(
+			`@ [-2]`,
+			`+ 3`,
+		),
+	}, {
+		a: `[1,2]`,
+		diff: ss(
+			`@ [-2]`,
+			`- 1`,
+		),
+	}, {
+		a: `[[1]]`,
+		diff: ss(
+			`@ [-2, 0]`,
+			`- 1`,
+		),
+	}, {
+		// append index in the middle of a path
+		a: `[[1]]`,
+		diff: ss(
+			`@ [-1, 0]`,
+			`- 1`,
+		),
+	}, {
+		// index past the end of the list
+		a: `[]`,
+		diff: ss(
+			`@ [3]`,
+			`+ 1`,
+		),
 	}}
 
 	for _, tt := range tests {
 		t.Run(tt.a, func(t *testing.T) {
 			ctx := newTestContext(t)
 			checkPatchError(ctx, tt.a, tt.diff...)
+		})
+	}
+}
+
+func TestListPatchIndexOutOfRange(t *testing.T) {
+	tests := []struct {
+		name  string
+		a     string
+		patch string
+	}{
+		{name: "negative leaf", a: `[1,2]`, patch: `[{"op":"add","path":"/-2","value":3}]`},
+		{name: "negative nested", a: `[{"a":1}]`, patch: `[{"op":"add","path":"/-2/x","value":3}]`},
+		{name: "append index nested", a: `[{"a":1}]`, patch: `[{"op":"add","path":"/-/x","value":3}]`},
+		{name: "past end", a: `[]`, patch: `[{"op":"add","path":"/3","value":3}]`},
+		{name: "far past end", a: `[]`, patch: `[{"op":"add","path":"/4611686018427387904","value":3}]`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a, err := ReadJsonString(tt.a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			d, err := ReadPatchString(tt.patch)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := a.Patch(d)
+			if err == nil {
+				t.Fatalf("expected error. got %v", b)
+			}
 		})
 	}
 }

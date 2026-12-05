@@ -190,7 +190,7 @@ func (l jsonList) patch(pathBehind, pathAhead Path, before, removeValues, addVal
 
 	// Recursive case
 	if len(rest) > 0 {
-		if int(i) > len(l)-1 {
+		if int(i) < 0 || int(i) > len(l)-1 {
 			return nil, fmt.Errorf("patch index out of bounds: %v", i)
 		}
 		patchedNode, err := l[i].patch(append(pathBehind, n), rest, nil, removeValues, addValues, nil, strategy)
@@ -227,6 +227,11 @@ func (l jsonList) patch(pathBehind, pathAhead Path, before, removeValues, addVal
 		}
 	}
 
+	// Index must be within the list or one past its end
+	if int(i) < 0 || int(i) > len(l) {
+		return nil, fmt.Errorf("patch index out of bounds: %v", i)
+	}
+
 	// Patch list
 	for len(removeValues) > 0 {
 		if int(i) > len(l)-1 {
@@ -239,9 +244,7 @@ func (l jsonList) patch(pathBehind, pathAhead Path, before, removeValues, addVal
 		removeValues = removeValues[1:]
 	}
 	l2 := make(jsonList, i)
-	if int(i) <= len(l) {
-		copy(l2, l[:i])
-	}
+	copy(l2, l[:i])
 	l2 = append(l2, addValues...)
 	if int(i) < len(l) {
 		l2 = append(l2, l[i:]...)
