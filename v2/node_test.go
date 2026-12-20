@@ -2,6 +2,7 @@ package jd
 
 import (
 	"encoding/json"
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -114,6 +115,31 @@ func TestNewJsonNode(t *testing.T) {
 			name:  "int to jsonNumber",
 			input: int(1),
 			want:  jsonNumber(1),
+		},
+		{
+			name:    "NaN",
+			input:   math.NaN(),
+			wantErr: true,
+		},
+		{
+			name:    "positive infinity",
+			input:   math.Inf(1),
+			wantErr: true,
+		},
+		{
+			name:    "negative infinity",
+			input:   math.Inf(-1),
+			wantErr: true,
+		},
+		{
+			name:    "jsonNumber NaN",
+			input:   jsonNumber(math.NaN()),
+			wantErr: true,
+		},
+		{
+			name:    "nested infinity",
+			input:   map[string]any{"a": []any{math.Inf(1)}},
+			wantErr: true,
 		},
 		{
 			name:  "bool true to jsonBool",
@@ -263,6 +289,16 @@ func TestNewJsonNode(t *testing.T) {
 		{
 			name:    "json.Number invalid",
 			input:   json.Number("not-a-number"),
+			wantErr: true,
+		},
+		{
+			name:    "json.Number NaN",
+			input:   json.Number("NaN"),
+			wantErr: true,
+		},
+		{
+			name:    "json.Number infinity",
+			input:   json.Number("Inf"),
 			wantErr: true,
 		},
 	}
