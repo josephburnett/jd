@@ -264,3 +264,75 @@ func TestPathTooLong(t *testing.T) {
 		}
 	}
 }
+
+func TestMyersLongEditDistance(t *testing.T) {
+	// Myers' diff kept a copy of the whole V array for every edit
+	// step, so memory grew with the edit distance times the list
+	// lengths (a fatal out-of-memory for 999 vs 16001 elements). Past
+	// a limit it now falls back to replacing everything between the
+	// common prefix and suffix.
+	a := make(jsonList, 999)
+	for i := range a {
+		a[i] = jsonNumber(i)
+	}
+	b := make(jsonList, 4001)
+	for i := range b {
+		b[i] = jsonNumber(-1 - i)
+	}
+	b[0] = jsonNumber(0)      // common prefix
+	b[2000] = jsonNumber(500) // common element in the middle
+	b[4000] = jsonNumber(998) // common suffix
+	var d Diff
+	bytes := bytesAllocated(func() {
+		d = a.Diff(b)
+	})
+	got, err := a.Patch(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Equals(b) {
+		t.Errorf("patch did not round trip")
+	}
+	if len(d) != 1 || d[0].Path.JsonNode().Json() != `[1]` {
+		t.Errorf("wanted one diff element after the common prefix. got %v", d.Render())
+	}
+	if bytes > 100<<20 {
+		t.Errorf("wanted at most 100 MB allocated. got %v MB", bytes>>20)
+	}
+}
+
+func TestMyersManyMatches(t *testing.T) {
+	// Building the Myers edit list used to prepend every edit,
+	// copying the list each time. Below the trace limit the edits
+	// are still minimal.
+	a := make(jsonList, 999)
+	b := make(jsonList, 0, 1998)
+	for i := range a {
+		a[i] = jsonNumber(i)
+		b = append(b, jsonNumber(i), jsonNumber(-1-i))
+	}
+	var d Diff
+	bytes := bytesAllocated(func() {
+		d = a.Diff(b)
+	})
+	got, err := a.Patch(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Equals(b) {
+		t.Errorf("patch did not round trip")
+	}
+	adds := 0
+	for _, de := range d {
+		adds += len(de.Add)
+		if len(de.Remove) != 0 {
+			t.Fatalf("wanted only additions. got %v", de.Render())
+		}
+	}
+	if adds != 999 {
+		t.Errorf("wanted 999 additions. got %v", adds)
+	}
+	if bytes > 50<<20 {
+		t.Errorf("wanted at most 50 MB allocated. got %v MB", bytes>>20)
+	}
+}
