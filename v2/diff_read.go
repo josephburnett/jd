@@ -269,28 +269,42 @@ func ReadPatchString(s string) (Diff, error) {
 	if len(patch) == 0 {
 		return diff, nil
 	}
+	// Coalesce diff elements on the same path. Adds are coalesced in
+	// reverse order. Each element's adds are collected reversed and
+	// flipped once when the element is complete, so this stays linear.
 	var e DiffElement
 	for {
 		if len(patch) == 0 {
+			reverseLastAdd(diff)
 			return diff, nil
 		}
 		e, patch, err = readPatchDiffElement(patch)
 		if err != nil {
 			return nil, err
 		}
-		// Coalece diff elements on the same path.
-		if len(diff) == 0 {
-			diff = append(diff, e)
-		} else {
-			i := len(diff) - 1
-			if diff[i].Path.JsonNode().Equals(e.Path.JsonNode()) {
-				diff[i].Remove = append(diff[i].Remove, e.Remove...)
-				// Must be done in reverse order
-				diff[i].Add = append(e.Add, diff[i].Add...)
-			} else {
-				diff = append(diff, e)
+		i := len(diff) - 1
+		if i >= 0 && diff[i].Path.JsonNode().Equals(e.Path.JsonNode()) {
+			diff[i].Remove = append(diff[i].Remove, e.Remove...)
+			for j := len(e.Add) - 1; j >= 0; j-- {
+				diff[i].Add = append(diff[i].Add, e.Add[j])
 			}
+		} else {
+			reverseLastAdd(diff)
+			reverseNodes(e.Add)
+			diff = append(diff, e)
 		}
+	}
+}
+
+func reverseLastAdd(diff Diff) {
+	if len(diff) > 0 {
+		reverseNodes(diff[len(diff)-1].Add)
+	}
+}
+
+func reverseNodes(l []JsonNode) {
+	for i, j := 0, len(l)-1; i < j; i, j = i+1, j-1 {
+		l[i], l[j] = l[j], l[i]
 	}
 }
 

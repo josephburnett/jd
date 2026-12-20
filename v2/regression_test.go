@@ -1,7 +1,10 @@
 package jd
 
 import (
+	"fmt"
 	"math"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -61,6 +64,16 @@ func TestDebug(t *testing.T) {
 	fuzz(t, `0`, ``, 0)
 }
 
+// bytesAllocated returns the number of bytes allocated on the heap
+// while running f.
+func bytesAllocated(f func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	f()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
+}
+
 // nestedObject returns depth objects nested under key "a" around leaf.
 func nestedObject(depth int, leaf JsonNode) JsonNode {
 	n := leaf
@@ -99,5 +112,34 @@ func TestDiffNonFiniteNumber(t *testing.T) {
 		if len(d) != 1 {
 			t.Errorf("wanted 1 diff element for %v. got %v", f, len(d))
 		}
+	}
+}
+
+func TestReadPatchManyAddsOnOnePath(t *testing.T) {
+	// Coalescing adds on the same path used to copy every add
+	// collected so far, which is quadratic (seconds and gigabytes
+	// for 20000 adds).
+	const n = 20000
+	ops := make([]string, n)
+	for i := range ops {
+		ops[i] = fmt.Sprintf(`{"op":"add","path":"/a/0","value":%v}`, i)
+	}
+	patch := "[" + strings.Join(ops, ",") + "]"
+	var d Diff
+	var err error
+	bytes := bytesAllocated(func() {
+		d, err = ReadPatchString(patch)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d) != 1 || len(d[0].Add) != n {
+		t.Fatalf("wanted 1 diff element with %v adds. got %v elements", n, len(d))
+	}
+	if !d[0].Add[0].Equals(jsonNumber(n-1)) || !d[0].Add[n-1].Equals(jsonNumber(0)) {
+		t.Errorf("wanted adds in reverse order. got %v first and %v last", d[0].Add[0], d[0].Add[n-1])
+	}
+	if bytes > 200<<20 {
+		t.Errorf("wanted at most 200 MB allocated. got %v MB", bytes>>20)
 	}
 }
