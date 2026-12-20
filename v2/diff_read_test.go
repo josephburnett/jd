@@ -44,6 +44,25 @@ func TestReadPatch(t *testing.T) {
 			`+ 2`,
 		),
 	}, {
+		// Adds on the same path are coalesced in reverse order.
+		patch: s(
+			`[{"op":"add","path":"/foo/1","value":1},`,
+			`{"op":"add","path":"/foo/1","value":2},`,
+			`{"op":"test","path":"/foo/1","value":3},`,
+			`{"op":"remove","path":"/foo/1","value":3},`,
+			`{"op":"add","path":"/foo/1","value":4},`,
+			`{"op":"add","path":"/bar","value":5}]`,
+		),
+		diff: s(
+			`@ ["foo",1]`,
+			`- 3`,
+			`+ 4`,
+			`+ 2`,
+			`+ 1`,
+			`@ ["bar"]`,
+			`+ 5`,
+		),
+	}, {
 		patch:   s(`[{"op":"test","path":"/foo","value":1}]`),
 		wantErr: true,
 	}, {
