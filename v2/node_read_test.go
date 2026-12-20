@@ -1,6 +1,11 @@
 package jd
 
 import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -13,6 +18,63 @@ func TestUnmarshal(t *testing.T) {
 	checkUnmarshal(t, `1`, jsonNumber(1.0))
 	checkUnmarshal(t, `{}`, jsonObject{})
 	checkUnmarshal(t, `[]`, jsonArray{})
+}
+
+func TestJsonSyntaxLocation(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		want  string
+	}{
+		{"#", "at line 1, column 1"},
+		{"{\r\n  \"π\": \"é\\(s\"\r\n}", "at line 2, column 11"},
+		{"\"ab\n\"", "at line 1, column 4"},
+		{"{", "at line 1, column 2"},
+		{"{\n", "at line 2, column 1"},
+		{`{"x":"abc\`, "at line 1, column 11"},
+		{`{"x":"abc\ `, "at line 1, column 11"},
+		{`{"x":"abc\ "}`, "at line 1, column 11"},
+		{`"\u12`, "at line 1, column 6"},
+		{"tru", "at line 1, column 4"},
+		{"tru ", "at line 1, column 4"},
+		{"1e", "at line 1, column 3"},
+	} {
+		_, err := ReadJsonString(tc.input)
+		var syntax *json.SyntaxError
+		if !errors.As(err, &syntax) || !strings.HasSuffix(err.Error(), tc.want) {
+			t.Errorf("ReadJsonString(%q) = %v, want a syntax error %s", tc.input, err, tc.want)
+		}
+	}
+	file := filepath.Join(t.TempDir(), "bad.json")
+	if err := os.WriteFile(file, []byte("{\n?"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadJsonFile(file); err == nil || !strings.HasSuffix(err.Error(), "at line 2, column 1") {
+		t.Errorf("ReadJsonFile = %v", err)
+	}
+	for _, tc := range []struct {
+		input string
+		want  string
+	}{
+		{"", "at line 1, column 1"},
+		{"[\n {\"op\": ?}\n]", "at line 2, column 9"},
+	} {
+		_, err := ReadPatchString(tc.input)
+		var syntax *json.SyntaxError
+		if !errors.As(err, &syntax) || !strings.HasSuffix(err.Error(), tc.want) {
+			t.Errorf("ReadPatchString(%q) = %v, want a syntax error %s", tc.input, err, tc.want)
+		}
+	}
+	if _, err := ReadPatchString("{}"); err != nil {
+		if _, ok := err.(*json.UnmarshalTypeError); !ok {
+			t.Errorf("ReadPatchString returned %T, want the original JSON type error", err)
+		}
+	} else {
+		t.Fatal("ReadPatchString accepted an object")
+	}
+	_, err := ReadDiffString("@ []\n+ \"é\\(x\"\n")
+	if err == nil || !strings.Contains(err.Error(), "invalid diff at line 2.") || !strings.HasSuffix(err.Error(), "at column 6") {
+		t.Errorf("ReadDiffString = %v, want the location within the complete diff", err)
+	}
 }
 
 func TestYamlV3BooleanKeys(t *testing.T) {

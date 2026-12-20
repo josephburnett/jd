@@ -80,7 +80,7 @@ func readDiff(s string) (Diff, error) {
 				}
 				diff = append(diff, de)
 			}
-			n, err := ReadJsonString(dl[1:])
+			n, err := readDiffValue(dl)
 			if err != nil {
 				return errorfAt(i, "Invalid Metadata. %v", err.Error())
 			}
@@ -126,7 +126,7 @@ func readDiff(s string) (Diff, error) {
 				}
 				diff = append(diff, de)
 			}
-			p, err := ReadJsonString(dl[1:])
+			p, err := readDiffValue(dl)
 			if err != nil {
 				return errorfAt(i, "Invalid path. %v", err.Error())
 			}
@@ -156,14 +156,14 @@ func readDiff(s string) (Diff, error) {
 			switch {
 			case state == AT || state == BEFORE:
 				// Accumulate before context
-				b, err := ReadJsonString(dl[1:])
+				b, err := readDiffValue(dl)
 				if err != nil {
 					return errorfAt(i, "Invalid context. %v", err.Error())
 				}
 				de.Before = append(de.Before, b)
 				state = BEFORE
 			case state == ADD || state == REMOVE || state == AFTER:
-				a, err := ReadJsonString(dl[1:])
+				a, err := readDiffValue(dl)
 				if err != nil {
 					return errorfAt(i, "Invalid context. %v", err.Error())
 				}
@@ -174,14 +174,14 @@ func readDiff(s string) (Diff, error) {
 				return errorfAt(i, "Invalid context. Must preceed or follow + or -")
 			}
 		case "-":
-			v, err := ReadJsonString(dl[1:])
+			v, err := readDiffValue(dl)
 			if err != nil {
 				return errorfAt(i, "Invalid value. %v", err.Error())
 			}
 			de.Remove = append(de.Remove, v)
 			state = REMOVE
 		case "+":
-			v, err := ReadJsonString(dl[1:])
+			v, err := readDiffValue(dl)
 			if err != nil {
 				return errorfAt(i, "Invalid value. %v", err.Error())
 			}
@@ -209,6 +209,16 @@ func readDiff(s string) (Diff, error) {
 		diff = append(diff, de)
 	}
 	return diff, nil
+}
+
+func readDiffValue(line string) (JsonNode, error) {
+	data := []byte(line[1:])
+	node, err := unmarshal(data, json.Unmarshal)
+	if syntax, ok := err.(*json.SyntaxError); ok {
+		_, column := jsonSyntaxLocation(data, syntax)
+		return nil, fmt.Errorf("%w at column %d", syntax, column+1)
+	}
+	return node, err
 }
 
 func checkDiffElement(de DiffElement) error {
@@ -261,7 +271,7 @@ func ReadPatchFile(filename string) (Diff, error) {
 //	]
 func ReadPatchString(s string) (Diff, error) {
 	var patch []patchElement
-	err := json.Unmarshal([]byte(s), &patch)
+	err := unmarshalJSON([]byte(s), &patch)
 	if err != nil {
 		return nil, err
 	}
