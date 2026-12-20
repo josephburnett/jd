@@ -83,3 +83,19 @@ func TestLongMergePathPatch(t *testing.T) {
 		}
 	}
 }
+
+func TestLongPathPatchError(t *testing.T) {
+	p := path{jsonArray{jsonString(MERGE.string())}}
+	for i := 0; i < maxPathLength+1; i++ {
+		p = append(p, jsonString("a"))
+	}
+	d := Diff{{
+		Path:      p,
+		NewValues: []JsonNode{jsonNumber(1)},
+	}}
+	for name, doc := range map[string]JsonNode{"{}": jsonObject{}, "1": jsonNumber(1), "void": voidNode{}} {
+		if _, err := doc.Patch(d); err == nil {
+			t.Errorf("wanted error patching %v with a MERGE path of %v elements. got none", name, maxPathLength+1)
+		}
+	}
+}

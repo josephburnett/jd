@@ -1,6 +1,28 @@
 package jd
 
+import "fmt"
+
+// maxPathLength limits the data elements in a path. It matches the
+// nesting limit of encoding/json, so no JSON document is deeper. Longer
+// merge paths exhaust the stack in patch recursion or in encoding/json.
+const maxPathLength = 10000
+
 type path []JsonNode
+
+// checkLength returns an error if the path has more than maxPathLength
+// data elements. Metadata elements are not counted.
+func (p path) checkLength() error {
+	n := 0
+	for _, e := range p {
+		if _, ok := e.(jsonArray); !ok {
+			n++
+		}
+	}
+	if n > maxPathLength {
+		return fmt.Errorf("path has %v elements: limit is %v", n, maxPathLength)
+	}
+	return nil
+}
 
 func (p path) appendIndex(o jsonObject, metadata []Metadata) path {
 	// Append metadata.
