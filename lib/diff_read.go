@@ -75,6 +75,9 @@ func readDiff(s string) (Diff, error) {
 			if !ok {
 				return errorAt(i, "Invalid path. Want JSON list. Got %T.", p)
 			}
+			if err := path(pa).checkLength(); err != nil {
+				return errorAt(i, "Invalid path. %v", err.Error())
+			}
 			de = DiffElement{
 				Path:      path(pa).clone(),
 				OldValues: []JsonNode{},

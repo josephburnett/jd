@@ -7,6 +7,9 @@ import (
 func patchAll(n JsonNode, d Diff) (JsonNode, error) {
 	var err error
 	for _, de := range d {
+		if err := path(de.Path).checkLength(); err != nil {
+			return nil, err
+		}
 		strategy := path(de.Path).getPatchStrategy()
 		n, err = n.patch(make(path, 0), de.Path, de.OldValues, de.NewValues, strategy)
 		if err != nil {

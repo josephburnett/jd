@@ -1,6 +1,7 @@
 package jd
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -101,6 +102,9 @@ func TestReadDiffError(t *testing.T) {
 	checkReadDiffError(t,
 		`@ `,
 		`- 1`)
+	checkReadDiffError(t,
+		`@ [["MERGE"]`+strings.Repeat(`,"a"`, maxPathLength+1)+`]`,
+		`+ 1`)
 }
 
 func checkReadDiff(t *testing.T, d Diff, diffLines ...string) {
