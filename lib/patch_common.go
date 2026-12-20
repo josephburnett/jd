@@ -32,7 +32,7 @@ func patch(
 			return nil, fmt.Errorf("merge patch path must be composed of only strings: found %v", next)
 		}
 		o := newJsonObject()
-		value, err := node.patch(append(pathBehind.clone(), key), rest, oldValues, newValues, strategy)
+		value, err := node.patch(append(pathBehind, key), rest, oldValues, newValues, strategy)
 		if err != nil {
 			return nil, err
 		}

@@ -1,6 +1,9 @@
 package jd
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestReadPatch(t *testing.T) {
 	cases := []struct {
@@ -102,5 +105,51 @@ func TestReadMerge(t *testing.T) {
 		if got := diff.Render(); got != c.diff {
 			t.Errorf("Wanted %s. Got %s", c.diff, got)
 		}
+	}
+}
+
+func TestReadMergeSiblingPaths(t *testing.T) {
+	// Sibling keys must not share a path backing array.
+	diff, err := ReadMergeString(`{"a":{"b":{"c":1,"d":2},"e":3},"f":4}`)
+	if err != nil {
+		t.Fatalf("wanted no error. got %v", err)
+	}
+	want := map[string]string{
+		`[["MERGE"],"a","b","c"]`: `1`,
+		`[["MERGE"],"a","b","d"]`: `2`,
+		`[["MERGE"],"a","e"]`:     `3`,
+		`[["MERGE"],"f"]`:         `4`,
+	}
+	got := map[string]string{}
+	for _, de := range diff {
+		got[jsonArray(de.Path).Json()] = de.NewValues[0].Json()
+	}
+	if len(got) != len(want) {
+		t.Fatalf("wanted %v. got %v", want, got)
+	}
+	for p, v := range want {
+		if got[p] != v {
+			t.Errorf("wanted %v at %v. got %v", v, p, got[p])
+		}
+	}
+}
+
+func TestReadMergeDeep(t *testing.T) {
+	const depth = 9999
+	patch := strings.Repeat(`{"a":`, depth) + `1` + strings.Repeat(`}`, depth)
+	var diff Diff
+	var err error
+	alloc := allocatedBytes(func() {
+		diff, err = ReadMergeString(patch)
+	})
+	if err != nil {
+		t.Fatalf("wanted no error. got %v", err)
+	}
+	if len(diff) != 1 || len(diff[0].Path) != depth+1 {
+		t.Fatalf("wanted 1 diff element with a path of %v. got %v", depth+1, diff)
+	}
+	// Copying the path at every level allocates over 1 GB.
+	if alloc > 100<<20 {
+		t.Errorf("ReadMergeString allocated %v MB. want under 100 MB", alloc>>20)
 	}
 }
