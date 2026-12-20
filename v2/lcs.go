@@ -78,15 +78,7 @@ func (lcs *lcsImpl) calcTable(ctx context.Context) (table [][]int, err error) {
 		}
 		for x := 1; x < sizeX; x++ {
 			increment := 0
-			// Use options-aware equality check with path-specific refinement
-			leftIndex := x - 1
-			rightIndex := y - 1
-
-			// Refine options for the specific left index to handle PathOptions
-			refinedOpts := refine(lcs.options, PathIndex(leftIndex))
-			allOpts := append(refinedOpts.apply, refinedOpts.retain...)
-
-			if lcs.left[leftIndex].Equals(lcs.right[rightIndex], allOpts...) {
+			if lcs.equal(x-1, y-1) {
 				increment = 1
 			}
 			table[x][y] = max(table[x-1][y-1]+increment, table[x-1][y], table[x][y-1])
@@ -95,6 +87,16 @@ func (lcs *lcsImpl) calcTable(ctx context.Context) (table [][]int, err error) {
 
 	lcs.table = table
 	return table, nil
+}
+
+// equal compares left[leftIndex] and right[rightIndex] with options
+// refined for the left index. The table and the walk back in
+// IndexPairsContext must use the same comparison or the walk back can
+// find more matches than the table counted.
+func (lcs *lcsImpl) equal(leftIndex, rightIndex int) bool {
+	refinedOpts := refine(lcs.options, PathIndex(leftIndex))
+	allOpts := append(refinedOpts.apply, refinedOpts.retain...)
+	return lcs.left[leftIndex].Equals(lcs.right[rightIndex], allOpts...)
 }
 
 // Length implements lcs.Length()
@@ -132,7 +134,7 @@ func (lcs *lcsImpl) IndexPairsContext(ctx context.Context) (pairs []indexPair, e
 	pairs = make([]indexPair, table[len(table)-1][len(table[0])-1])
 
 	for x, y := len(lcs.left), len(lcs.right); x > 0 && y > 0; {
-		if lcs.left[x-1].Equals(lcs.right[y-1]) {
+		if table[x][y] > 0 && lcs.equal(x-1, y-1) {
 			pairs[table[x][y]-1] = indexPair{Left: x - 1, Right: y - 1}
 			x--
 			y--
