@@ -16,7 +16,7 @@ import (
 	"github.com/josephburnett/jd/web/serve"
 )
 
-const version = "1.9.2"
+const version = "1.9.3"
 
 var (
 	color         = flag.Bool("color", false, "Print color diff")
