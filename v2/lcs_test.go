@@ -24,6 +24,7 @@ func TestLCS(t *testing.T) {
 		indexPairs []indexPair
 		values     []JsonNode
 		length     int
+		options    []Option
 	}{
 		{
 			left:       toJsonNodes([]interface{}{1, 2, 3}),
@@ -88,10 +89,36 @@ func TestLCS(t *testing.T) {
 			values:     toJsonNodes([]interface{}{int(byte('G')), int(byte('A')), int(byte('T')), int(byte('A'))}),
 			length:     4,
 		},
+		{
+			// Matches found with options must be walked back with options.
+			left:       toJsonNodes([]interface{}{1.0, 2.0}),
+			right:      toJsonNodes([]interface{}{1.1, 2.1}),
+			indexPairs: []indexPair{{0, 0}, {1, 1}},
+			values:     toJsonNodes([]interface{}{1.0, 2.0}),
+			length:     2,
+			options:    []Option{Precision(0.2)},
+		},
+		{
+			// Negative precision makes nothing equal.
+			left:       toJsonNodes([]interface{}{1, 2}),
+			right:      toJsonNodes([]interface{}{1}),
+			indexPairs: []indexPair{},
+			values:     toJsonNodes([]interface{}{}),
+			length:     0,
+			options:    []Option{Precision(-1)},
+		},
+		{
+			left:       toJsonNodes([]interface{}{1, 2}),
+			right:      toJsonNodes([]interface{}{1}),
+			indexPairs: []indexPair{},
+			values:     toJsonNodes([]interface{}{}),
+			length:     0,
+			options:    []Option{PathOption(Path{PathIndex(0)}, Precision(-1))},
+		},
 	}
 
 	for i, c := range cases {
-		lcs := newLcs(c.left, c.right)
+		lcs := newLcsWithOptions(c.left, c.right, newOptions(c.options))
 
 		actualPairs := lcs.IndexPairs()
 		if !reflect.DeepEqual(actualPairs, c.indexPairs) {

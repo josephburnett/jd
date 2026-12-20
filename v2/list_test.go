@@ -437,6 +437,31 @@ func TestListDiff(t *testing.T) {
 			a:    `[1,2,3,4,5,6,7,8,9,10,11]`,
 			b:    `[1,2,3,4,5,6,7,8,9,10,11]`,
 			diff: ss(),
+		}, {
+			// Negative precision makes nothing equal.
+			a:       `[1,2]`,
+			b:       `[1]`,
+			options: []Option{Precision(-1)},
+			diff: ss(
+				`@ [0]`,
+				`[`,
+				`- 1`,
+				`- 2`,
+				`+ 1`,
+				`]`,
+			),
+		}, {
+			a:       `[1,2]`,
+			b:       `[1]`,
+			options: []Option{PathOption(Path{PathIndex(0)}, Precision(-1))},
+			diff: ss(
+				`@ [0]`,
+				`[`,
+				`- 1`,
+				`- 2`,
+				`+ 1`,
+				`]`,
+			),
 		}}
 
 	for _, tt := range tests {
