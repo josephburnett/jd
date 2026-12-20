@@ -171,12 +171,6 @@ type multisetElementEvent struct {
 	Hash      [8]byte // For identity tracking
 }
 
-func (e multisetElementEvent) String() string {
-	return fmt.Sprintf("MULTISET_%s(%s x%d)", e.Operation, e.Element.Json(), e.Count)
-}
-
-func (e multisetElementEvent) GetType() string { return "MULTISET_ELEMENT" }
-
 // multisetDiffProcessor processes multiset diff events
 type multisetDiffProcessor struct {
 	*baseDiffProcessor
@@ -189,14 +183,10 @@ func newmultisetDiffProcessor(path Path, opts *options, strategy patchStrategy) 
 }
 
 func (p *multisetDiffProcessor) ProcessEvents(events []diffEvent) Diff {
-	p.debugLog("Starting to process %d multiset events", len(events))
-
 	// Collect all add/remove events for the multiset operation
 	var multisetElement *DiffElement
 
-	for i, event := range events {
-		p.debugLog("Processing event %d: %s", i, event.String())
-
+	for _, event := range events {
 		switch e := event.(type) {
 		case multisetElementEvent:
 			if multisetElement == nil {
@@ -219,8 +209,6 @@ func (p *multisetDiffProcessor) ProcessEvents(events []diffEvent) Diff {
 		case simpleReplaceEvent:
 			p.processsimpleReplaceEvent(e)
 
-		default:
-			p.debugLog("WARNING: Unknown event type for multisetDiffProcessor: %T", event)
 		}
 	}
 
@@ -229,13 +217,10 @@ func (p *multisetDiffProcessor) ProcessEvents(events []diffEvent) Diff {
 		p.finalDiff = append(p.finalDiff, *multisetElement)
 	}
 
-	p.debugLog("Final diff has %d elements", len(p.finalDiff))
 	return p.finalDiff
 }
 
 func (p *multisetDiffProcessor) processsimpleReplaceEvent(event simpleReplaceEvent) {
-	p.debugLog("Processing simple replace: %s -> %s", event.OldValue.Json(), event.NewValue.Json())
-
 	var e DiffElement
 	switch p.strategy {
 	case mergePatchStrategy:

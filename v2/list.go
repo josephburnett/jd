@@ -281,21 +281,6 @@ const (
 	listProcessingContainerDiff
 )
 
-func (s listDiffProcessorState) String() string {
-	switch s {
-	case listIdle:
-		return "listIdle"
-	case listAccumulatingChanges:
-		return "listAccumulatingChanges"
-	case listProcessingMatch:
-		return "listProcessingMatch"
-	case listProcessingContainerDiff:
-		return "listProcessingContainerDiff"
-	default:
-		return fmt.Sprintf("LIST_UNKNOWN(%d)", s)
-	}
-}
-
 // listDiffProcessor processes diff events using a state machine
 type listDiffProcessor struct {
 	state       listDiffProcessorState
@@ -312,9 +297,6 @@ type listDiffProcessor struct {
 	// Context tracking
 	lastProcessedElement JsonNode
 	nextAfterElement     JsonNode // The element that should appear as After context
-
-	// Debug info
-	debug bool
 }
 
 func newlistDiffProcessor(basePath Path, pathIndex PathIndex, previous JsonNode, a, b jsonList, opts *options, strategy patchStrategy) *listDiffProcessor {
@@ -328,34 +310,17 @@ func newlistDiffProcessor(basePath Path, pathIndex PathIndex, previous JsonNode,
 		contextMgr:           newcontextManager(a, b),
 		lastProcessedElement: previous,
 		nextAfterElement:     voidNode{}, // Default to void
-		debug:                false,      // Disable debugging
-	}
-}
-
-func (p *listDiffProcessor) SetDebug(debug bool) {
-	p.debug = debug
-	p.pathCalc.SetDebug(debug)
-	p.contextMgr.SetDebug(debug)
-}
-
-func (p *listDiffProcessor) debugLog(format string, args ...interface{}) {
-	if p.debug {
-		fmt.Printf("[listDiffProcessor:%s] "+format+"\n", append([]interface{}{p.state}, args...)...)
 	}
 }
 
 func (p *listDiffProcessor) ProcessEvents(events []diffEvent) Diff {
-	p.debugLog("Starting to process %d events", len(events))
-
-	for i, event := range events {
-		p.debugLog("Processing event %d: %s", i, event.String())
+	for _, event := range events {
 		p.processEvent(event)
 	}
 
 	// Finalize any accumulated changes
 	p.finalize()
 
-	p.debugLog("Final diff has %d elements", len(p.finalDiff))
 	return p.finalDiff
 }
 
@@ -371,14 +336,10 @@ func (p *listDiffProcessor) processEvent(event diffEvent) {
 		p.processaddEvent(e)
 	case replaceEvent:
 		p.processreplaceEvent(e)
-	default:
-		p.debugLog("WARNING: Unknown event type: %T", event)
 	}
 }
 
 func (p *listDiffProcessor) processmatchEvent(event matchEvent) {
-	p.debugLog("Processing match: A[%d]=B[%d]", event.AIndex, event.BIndex)
-
 	// If we were accumulating changes, finalize them first
 	if p.state == listAccumulatingChanges {
 		// The matched element becomes the After context for the previous operation
@@ -394,8 +355,6 @@ func (p *listDiffProcessor) processmatchEvent(event matchEvent) {
 }
 
 func (p *listDiffProcessor) processcontainerDiffEvent(event containerDiffEvent) {
-	p.debugLog("Processing container diff: A[%d] vs B[%d]", event.AIndex, event.BIndex)
-
 	// If we were accumulating changes, finalize them first
 	if p.state == listAccumulatingChanges {
 		// The After context should be the element from original array A that comes after the previous operation
@@ -407,16 +366,11 @@ func (p *listDiffProcessor) processcontainerDiffEvent(event containerDiffEvent) 
 
 	// Perform recursive diff
 	subPath := p.pathCalc.CurrentPath()
-	p.debugLog("Container diff sub-path: %v", subPath)
 	// Refine options for the current index
 	currentIndex := p.pathCalc.GetCurrentIndex()
 	refinedOpts := refine(p.opts, currentIndex)
 	subDiff := event.AElement.diff(event.BElement, subPath, refinedOpts, p.strategy)
 
-	p.debugLog("Sub-diff has %d elements with paths:", len(subDiff))
-	for i, elem := range subDiff {
-		p.debugLog("  Sub-diff %d: path=%v", i, elem.Path)
-	}
 	p.finalDiff = append(p.finalDiff, subDiff...)
 
 	p.pathCalc.AdvanceForContainer()
@@ -426,31 +380,24 @@ func (p *listDiffProcessor) processcontainerDiffEvent(event containerDiffEvent) 
 }
 
 func (p *listDiffProcessor) processremoveEvent(event removeEvent) {
-	p.debugLog("Processing remove: A[%d]", event.AIndex)
-
 	// Check if diffing is enabled for the current index
 	currentIndex := p.pathCalc.GetCurrentIndex()
 	refinedOpts := refine(p.opts, currentIndex)
 	if !refinedOpts.diffingOn {
-		p.debugLog("Skipping remove at index %v - diffing is off", currentIndex)
-		p.pathCalc.AdvanceForRemove()
 		return
 	}
 
 	p.ensureAccumulatingState()
 	p.currentDiff.Remove = append(p.currentDiff.Remove, event.Element)
-	p.pathCalc.AdvanceForRemove()
-	// For removes, advance A cursor but not B cursor
+	// For removes, the path stays the same because the list is getting
+	// shorter but we're moving to the next element.
 }
 
 func (p *listDiffProcessor) processaddEvent(event addEvent) {
-	p.debugLog("Processing add: B[%d]", event.BIndex)
-
 	// Check if diffing is enabled for the current index
 	currentIndex := p.pathCalc.GetCurrentIndex()
 	refinedOpts := refine(p.opts, currentIndex)
 	if !refinedOpts.diffingOn {
-		p.debugLog("Skipping add at index %v - diffing is off", currentIndex)
 		p.pathCalc.AdvanceForAdd()
 		return
 	}
@@ -462,13 +409,10 @@ func (p *listDiffProcessor) processaddEvent(event addEvent) {
 }
 
 func (p *listDiffProcessor) processreplaceEvent(event replaceEvent) {
-	p.debugLog("Processing replace: A[%d] -> B[%d]", event.AIndex, event.BIndex)
-
 	// Check if diffing is enabled for the current index
 	currentIndex := p.pathCalc.GetCurrentIndex()
 	refinedOpts := refine(p.opts, currentIndex)
 	if !refinedOpts.diffingOn {
-		p.debugLog("Skipping replace at index %v - diffing is off", currentIndex)
 		p.pathCalc.AdvanceForReplace()
 		return
 	}
@@ -487,7 +431,6 @@ func (p *listDiffProcessor) ensureAccumulatingState() {
 }
 
 func (p *listDiffProcessor) startAccumulating() {
-	p.debugLog("Starting to accumulate changes at path %s", p.pathCalc.CurrentPath())
 	p.state = listAccumulatingChanges
 
 	// Use the last processed element as Before context
@@ -505,9 +448,6 @@ func (p *listDiffProcessor) finalizeCurrentDiff() {
 	}
 
 	if len(p.currentDiff.Remove) > 0 || len(p.currentDiff.Add) > 0 {
-		p.debugLog("Finalizing accumulated diff with %d removes, %d adds at path %s, pathIndex=%d",
-			len(p.currentDiff.Remove), len(p.currentDiff.Add), p.pathCalc.CurrentPath(), p.pathCalc.pathIndex)
-
 		// Use the pre-calculated After context
 		p.currentDiff.After = []JsonNode{p.nextAfterElement}
 
@@ -530,24 +470,12 @@ func (p *listDiffProcessor) finalize() {
 type pathCalculator struct {
 	basePath  Path
 	pathIndex PathIndex
-	debug     bool
 }
 
 func newpathCalculator(basePath Path, pathIndex PathIndex) *pathCalculator {
 	return &pathCalculator{
 		basePath:  basePath,
 		pathIndex: pathIndex,
-		debug:     false,
-	}
-}
-
-func (pc *pathCalculator) SetDebug(debug bool) {
-	pc.debug = debug
-}
-
-func (pc *pathCalculator) debugLog(format string, args ...interface{}) {
-	if pc.debug {
-		fmt.Printf("[pathCalculator] "+format+"\n", args...)
 	}
 }
 
@@ -560,27 +488,18 @@ func (pc *pathCalculator) GetCurrentIndex() PathIndex {
 }
 
 func (pc *pathCalculator) AdvanceForMatch() {
-	pc.debugLog("Advancing path for match: %d -> %d", pc.pathIndex, pc.pathIndex+1)
 	pc.pathIndex++
 }
 
 func (pc *pathCalculator) AdvanceForAdd() {
-	pc.debugLog("Advancing path for add: %d -> %d", pc.pathIndex, pc.pathIndex+1)
 	pc.pathIndex += 1 // Path advances by 1 per added element
 }
 
-func (pc *pathCalculator) AdvanceForRemove() {
-	pc.debugLog("Advancing path for remove: %d (no change)", pc.pathIndex)
-	// Path stays same because list is getting shorter but we're moving to next element
-}
-
 func (pc *pathCalculator) AdvanceForReplace() {
-	pc.debugLog("Advancing path for replace: %d -> %d", pc.pathIndex, pc.pathIndex+1)
 	pc.pathIndex++
 }
 
 func (pc *pathCalculator) AdvanceForContainer() {
-	pc.debugLog("Advancing path for container: %d -> %d", pc.pathIndex, pc.pathIndex+1)
 	pc.pathIndex++
 }
 
@@ -590,7 +509,6 @@ type contextManager struct {
 	originalB jsonList
 	aIndex    int
 	bIndex    int
-	debug     bool
 }
 
 func newcontextManager(a, b jsonList) *contextManager {
@@ -599,22 +517,10 @@ func newcontextManager(a, b jsonList) *contextManager {
 		originalB: b,
 		aIndex:    0,
 		bIndex:    0,
-		debug:     false,
-	}
-}
-
-func (cm *contextManager) SetDebug(debug bool) {
-	cm.debug = debug
-}
-
-func (cm *contextManager) debugLog(format string, args ...interface{}) {
-	if cm.debug {
-		fmt.Printf("[contextManager] "+format+"\n", args...)
 	}
 }
 
 func (cm *contextManager) SetCursors(aIndex, bIndex int) {
-	cm.debugLog("Setting cursors: A=%d, B=%d", aIndex, bIndex)
 	cm.aIndex = aIndex
 	cm.bIndex = bIndex
 }

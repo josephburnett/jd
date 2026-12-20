@@ -221,24 +221,12 @@ type setElementEvent struct {
 	Hash      [8]byte // For identity tracking
 }
 
-func (e setElementEvent) String() string {
-	return fmt.Sprintf("SET_%s(%s)", e.Operation, e.Element.Json())
-}
-
-func (e setElementEvent) GetType() string { return "SET_ELEMENT" }
-
 // setObjectDiffEvent represents an object in a set that needs recursive diffing
 type setObjectDiffEvent struct {
 	OldObject JsonNode
 	NewObject JsonNode
 	Hash      [8]byte // Identity hash
 }
-
-func (e setObjectDiffEvent) String() string {
-	return fmt.Sprintf("SET_OBJECT_DIFF(%s -> %s)", e.OldObject.Json(), e.NewObject.Json())
-}
-
-func (e setObjectDiffEvent) GetType() string { return "SET_OBJECT_DIFF" }
 
 // setDiffProcessor processes set diff events
 type setDiffProcessor struct {
@@ -252,14 +240,10 @@ func newsetDiffProcessor(path Path, opts *options, strategy patchStrategy) *setD
 }
 
 func (p *setDiffProcessor) ProcessEvents(events []diffEvent) Diff {
-	p.debugLog("Starting to process %d set events", len(events))
-
 	// Collect all add/remove events for the set operation
 	var setElement *DiffElement
 
-	for i, event := range events {
-		p.debugLog("Processing event %d: %s", i, event.String())
-
+	for _, event := range events {
 		switch e := event.(type) {
 		case setElementEvent:
 			if setElement == nil {
@@ -282,8 +266,6 @@ func (p *setDiffProcessor) ProcessEvents(events []diffEvent) Diff {
 		case simpleReplaceEvent:
 			p.processsimpleReplaceEvent(e)
 
-		default:
-			p.debugLog("WARNING: Unknown event type for setDiffProcessor: %T", event)
 		}
 	}
 
@@ -292,13 +274,10 @@ func (p *setDiffProcessor) ProcessEvents(events []diffEvent) Diff {
 		p.finalDiff = append(p.finalDiff, *setElement)
 	}
 
-	p.debugLog("Final diff has %d elements", len(p.finalDiff))
 	return p.finalDiff
 }
 
 func (p *setDiffProcessor) processsetObjectDiffEvent(event setObjectDiffEvent) {
-	p.debugLog("Processing set object diff: %s -> %s", event.OldObject.Json(), event.NewObject.Json())
-
 	// For set object diffs, we need to create a path with PathSetKeys
 	o1, _ := event.OldObject.(jsonObject)
 	setKeysPath := newPathSetKeys(o1, p.opts)
@@ -309,8 +288,6 @@ func (p *setDiffProcessor) processsetObjectDiffEvent(event setObjectDiffEvent) {
 }
 
 func (p *setDiffProcessor) processsimpleReplaceEvent(event simpleReplaceEvent) {
-	p.debugLog("Processing simple replace: %s -> %s", event.OldValue.Json(), event.NewValue.Json())
-
 	var e DiffElement
 	switch p.strategy {
 	case mergePatchStrategy:
