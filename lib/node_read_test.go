@@ -1,6 +1,7 @@
 package jd
 
 import (
+	"math"
 	"strings"
 	"testing"
 )
@@ -14,6 +15,29 @@ func TestUnmarshal(t *testing.T) {
 	checkUnmarshal(t, `1`, jsonNumber(1.0))
 	checkUnmarshal(t, `{}`, jsonObject{})
 	checkUnmarshal(t, `[]`, jsonArray{})
+}
+
+func TestUnmarshalYamlNonFinite(t *testing.T) {
+	for _, s := range []string{
+		`.nan`,
+		`.NaN`,
+		`.inf`,
+		`+.inf`,
+		`-.inf`,
+		`[1, .inf]`,
+		`{a: -.Inf}`,
+	} {
+		node, err := ReadYamlString(s)
+		if err == nil {
+			t.Errorf("ReadYamlString(%v) = %v. Want error.", s, node)
+		}
+	}
+	for _, f := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		node, err := NewJsonNode(f)
+		if err == nil {
+			t.Errorf("NewJsonNode(%v) = %v. Want error.", f, node)
+		}
+	}
 }
 
 func checkUnmarshal(t *testing.T, s string, n JsonNode) {
