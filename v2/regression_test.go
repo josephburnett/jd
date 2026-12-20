@@ -227,3 +227,40 @@ func TestReadMergeSiblingPaths(t *testing.T) {
 		t.Errorf("wanted paths %v. got %v", want, got)
 	}
 }
+
+func TestPathTooLong(t *testing.T) {
+	// A merge patch with a long enough path builds a document so deep
+	// that patching or rendering it overflows the stack, which is
+	// fatal. Paths longer than encoding/json's nesting limit are
+	// rejected everywhere a path enters.
+	tooLong := maxPathLength + 1
+	keys := strings.TrimSuffix(strings.Repeat(`"a",`, tooLong), ",")
+
+	_, err := ReadDiffString("^ \"MERGE\"\n@ [" + keys + "]\n+ 1\n")
+	if err == nil {
+		t.Error("wanted ReadDiffString error for a path that is too long")
+	}
+
+	pointer := strings.Repeat("/a", tooLong)
+	_, err = ReadPatchString(`[{"op":"add","path":"` + pointer + `","value":1}]`)
+	if err == nil {
+		t.Error("wanted ReadPatchString error for a path that is too long")
+	}
+
+	_, err = ReadOptionsString(`[{"@":[` + keys + `],"^":["SET"]}]`)
+	if err == nil {
+		t.Error("wanted ReadOptionsString error for a path that is too long")
+	}
+
+	d := Diff{{
+		Metadata: Metadata{Merge: true},
+		Path:     longKeyPath(tooLong),
+		Add:      []JsonNode{jsonNumber(1)},
+	}}
+	for _, start := range []JsonNode{jsonObject{}, jsonNumber(1), voidNode{}} {
+		_, err = start.Patch(d)
+		if err == nil {
+			t.Errorf("wanted Patch error on %T for a path that is too long", start)
+		}
+	}
+}
