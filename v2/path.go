@@ -43,6 +43,19 @@ func newPathSetKeys(o jsonObject, opts *options) PathSetKeys {
 
 type Path []PathElement
 
+// maxPathLength is the longest path accepted. It matches the nesting
+// limit of encoding/json, so no longer path can address or produce a
+// document that JSON can represent. Longer paths would let a patch
+// build structures deep enough to overflow the stack.
+const maxPathLength = 10000
+
+func checkPathLength(length int) error {
+	if length > maxPathLength {
+		return fmt.Errorf("path length %v exceeds the maximum of %v", length, maxPathLength)
+	}
+	return nil
+}
+
 func NewPath(n JsonNode) (Path, error) {
 	if n == nil {
 		return nil, nil
@@ -50,6 +63,9 @@ func NewPath(n JsonNode) (Path, error) {
 	a, ok := n.(jsonArray)
 	if !ok {
 		return nil, fmt.Errorf("path must be an array. got %T", n)
+	}
+	if err := checkPathLength(len(a)); err != nil {
+		return nil, err
 	}
 	p := make(Path, len(a))
 	for i, e := range a {

@@ -7,6 +7,9 @@ import (
 func patchAll(n JsonNode, d Diff) (JsonNode, error) {
 	var err error
 	for _, de := range d {
+		if err := checkPathLength(len(de.Path)); err != nil {
+			return nil, err
+		}
 		strategy := strictPatchStrategy
 		if de.Metadata.Merge {
 			strategy = mergePatchStrategy
