@@ -2,6 +2,7 @@ package jd
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -1421,5 +1422,40 @@ func TestListPatchEdgeCases(t *testing.T) {
 		[]JsonNode{jsonNumber(99)}, strictPatchStrategy)
 	if err == nil {
 		t.Fatal("expected error for after context out of bounds")
+	}
+}
+
+func TestTrimmedReplaceEdits(t *testing.T) {
+	tests := []struct {
+		a, b string
+		want string
+	}{
+		{a: `[1,2,3,4]`, b: `[1,5,4]`, want: `m0,0 d1 d2 i1 m3,2`},
+		{a: `[1,2]`, b: `[1,2,3]`, want: `m0,0 m1,1 i2`},
+		{a: `[2,3]`, b: `[1,2,3]`, want: `i0 m0,1 m1,2`},
+		{a: `[1,1]`, b: `[1,1,1]`, want: `m0,0 m1,1 i2`},
+		{a: `[1,2]`, b: `[1,2]`, want: `m0,0 m1,1`},
+		{a: `[1]`, b: `[2]`, want: `d0 i0`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.a+tt.b, func(t *testing.T) {
+			a, _ := ReadJsonString(tt.a)
+			b, _ := ReadJsonString(tt.b)
+			edits := trimmedReplaceEdits(jsonList(a.(jsonArray)), jsonList(b.(jsonArray)), newOptions(nil))
+			got := []string{}
+			for _, e := range edits {
+				switch e.Type {
+				case "match":
+					got = append(got, fmt.Sprintf("m%v,%v", e.AIdx, e.BIdx))
+				case "delete":
+					got = append(got, fmt.Sprintf("d%v", e.AIdx))
+				case "insert":
+					got = append(got, fmt.Sprintf("i%v", e.BIdx))
+				}
+			}
+			if strings.Join(got, " ") != tt.want {
+				t.Errorf("got %v. want %v", strings.Join(got, " "), tt.want)
+			}
+		})
 	}
 }

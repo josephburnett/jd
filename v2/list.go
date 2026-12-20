@@ -650,6 +650,15 @@ type myersEdit struct {
 	Value JsonNode // The value being operated on
 }
 
+// myersTraceLimit bounds the number of V entries myersDiff keeps for
+// backtracking. Step D keeps the 2D+1 entries it can read back, so the
+// trace for an edit distance D holds (D+1)^2 entries and the limit is
+// reached past D = 2047 (32 MiB of ints). Below it the edits are
+// Myers' optimal edits. Above it myersDiff stops and returns
+// trimmedReplaceEdits instead, which is linear in time and memory but
+// only keeps the common prefix and suffix.
+const myersTraceLimit = 1 << 22
+
 // myersDiff implements Myers' O(ND) diff algorithm
 func myersDiff(a, b jsonList, opts *options) []myersEdit {
 	N := len(a)
@@ -660,11 +669,17 @@ func myersDiff(a, b jsonList, opts *options) []myersEdit {
 	V := make([]int, 2*MAX+1)
 
 	var trace [][]int
+	traceSize := 0
 
 	for D := 0; D <= MAX; D++ {
-		// Copy current V for trace
-		currentV := make([]int, len(V))
-		copy(currentV, V)
+		// Keep V for diagonals -D..D for backtracking. Those are the
+		// only entries buildMyersEdits reads at step D.
+		traceSize += 2*D + 1
+		if traceSize > myersTraceLimit {
+			return trimmedReplaceEdits(a, b, opts)
+		}
+		currentV := make([]int, 2*D+1)
+		copy(currentV, V[MAX-D:MAX+D+1])
 		trace = append(trace, currentV)
 
 		for k := -D; k <= D; k += 2 {
@@ -696,47 +711,48 @@ func myersDiff(a, b jsonList, opts *options) []myersEdit {
 	return []myersEdit{}
 }
 
-// buildMyersEdits reconstructs the edit sequence from Myers' algorithm trace
+// buildMyersEdits reconstructs the edit sequence from Myers' algorithm
+// trace. trace[D] holds V for diagonals -D..D, so diagonal k is at
+// index k+D.
 func buildMyersEdits(a, b jsonList, trace [][]int, opts *options) []myersEdit {
 	var edits []myersEdit
 	N := len(a)
 	M := len(b)
-	MAX := N + M
 
 	x, y := N, M
 
-	// Backtrack through the trace
+	// Backtrack through the trace, collecting edits from last to first.
 	for D := len(trace) - 1; D > 0; D-- {
 		prevV := trace[D]
 
 		k := x - y
 
 		var prevK int
-		if k == -D || (k != D && prevV[k-1+MAX] < prevV[k+1+MAX]) {
+		if k == -D || (k != D && prevV[k-1+D] < prevV[k+1+D]) {
 			prevK = k + 1
 		} else {
 			prevK = k - 1
 		}
 
-		prevX := prevV[prevK+MAX]
+		prevX := prevV[prevK+D]
 		prevY := prevX - prevK
 
 		// Add any diagonal moves (matches) first
 		for x > prevX && y > prevY {
 			x--
 			y--
-			edits = append([]myersEdit{{Type: "match", AIdx: x, BIdx: y, Value: a[x]}}, edits...)
+			edits = append(edits, myersEdit{Type: "match", AIdx: x, BIdx: y, Value: a[x]})
 		}
 
 		// Add the edit operation
 		if x > prevX {
 			// Deletion
 			x--
-			edits = append([]myersEdit{{Type: "delete", AIdx: x, Value: a[x]}}, edits...)
+			edits = append(edits, myersEdit{Type: "delete", AIdx: x, Value: a[x]})
 		} else if y > prevY {
 			// Insertion
 			y--
-			edits = append([]myersEdit{{Type: "insert", BIdx: y, Value: b[y]}}, edits...)
+			edits = append(edits, myersEdit{Type: "insert", BIdx: y, Value: b[y]})
 		}
 	}
 
@@ -744,9 +760,42 @@ func buildMyersEdits(a, b jsonList, trace [][]int, opts *options) []myersEdit {
 	for x > 0 && y > 0 && a[x-1].equals(b[y-1], opts) {
 		x--
 		y--
-		edits = append([]myersEdit{{Type: "match", AIdx: x, BIdx: y, Value: a[x]}}, edits...)
+		edits = append(edits, myersEdit{Type: "match", AIdx: x, BIdx: y, Value: a[x]})
 	}
 
+	for i, j := 0, len(edits)-1; i < j; i, j = i+1, j-1 {
+		edits[i], edits[j] = edits[j], edits[i]
+	}
+	return edits
+}
+
+// trimmedReplaceEdits matches the common prefix and suffix of a and b
+// and replaces everything between them. It is a correct edit sequence
+// but not a minimal one.
+func trimmedReplaceEdits(a, b jsonList, opts *options) []myersEdit {
+	prefix := 0
+	for prefix < len(a) && prefix < len(b) && a[prefix].equals(b[prefix], opts) {
+		prefix++
+	}
+	suffix := 0
+	for suffix < len(a)-prefix && suffix < len(b)-prefix &&
+		a[len(a)-1-suffix].equals(b[len(b)-1-suffix], opts) {
+		suffix++
+	}
+	edits := make([]myersEdit, 0, len(a)+len(b)-prefix-suffix)
+	for i := 0; i < prefix; i++ {
+		edits = append(edits, myersEdit{Type: "match", AIdx: i, BIdx: i, Value: a[i]})
+	}
+	for i := prefix; i < len(a)-suffix; i++ {
+		edits = append(edits, myersEdit{Type: "delete", AIdx: i, Value: a[i]})
+	}
+	for j := prefix; j < len(b)-suffix; j++ {
+		edits = append(edits, myersEdit{Type: "insert", BIdx: j, Value: b[j]})
+	}
+	for i := 0; i < suffix; i++ {
+		ai, bi := len(a)-suffix+i, len(b)-suffix+i
+		edits = append(edits, myersEdit{Type: "match", AIdx: ai, BIdx: bi, Value: a[ai]})
+	}
 	return edits
 }
 
