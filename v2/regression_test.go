@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -141,5 +142,88 @@ func TestReadPatchManyAddsOnOnePath(t *testing.T) {
 	}
 	if bytes > 200<<20 {
 		t.Errorf("wanted at most 200 MB allocated. got %v MB", bytes>>20)
+	}
+}
+
+// longKeyPath returns a path of n "a" keys.
+func longKeyPath(n int) Path {
+	p := make(Path, n)
+	for i := range p {
+		p[i] = PathKey("a")
+	}
+	return p
+}
+
+func TestMergePatchLongPath(t *testing.T) {
+	// Merge patching used to copy the path behind at every level,
+	// which is quadratic in the path length (seconds and gigabytes
+	// for 10000 elements).
+	const n = 10000
+	d := Diff{{
+		Metadata: Metadata{Merge: true},
+		Path:     longKeyPath(n),
+		Add:      []JsonNode{jsonNumber(1)},
+	}}
+	want := nestedObject(n, jsonNumber(1))
+	for _, start := range []JsonNode{jsonNumber(2), voidNode{}, jsonObject{}} {
+		var got JsonNode
+		var err error
+		bytes := bytesAllocated(func() {
+			got, err = start.Patch(d)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !got.Equals(want) {
+			t.Errorf("wrong result patching %T", start)
+		}
+		if bytes > 100<<20 {
+			t.Errorf("wanted at most 100 MB allocated patching %T. got %v MB", start, bytes>>20)
+		}
+	}
+}
+
+func TestReadMergeDeeplyNested(t *testing.T) {
+	// Reading a merge patch used to copy the path at every level,
+	// which is quadratic in the depth (gigabytes for 9999 levels).
+	const depth = 9999
+	s := strings.Repeat(`{"a":`, depth) + "1" + strings.Repeat("}", depth)
+	var d Diff
+	var err error
+	bytes := bytesAllocated(func() {
+		d, err = ReadMergeString(s)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d) != 1 || len(d[0].Path) != depth {
+		t.Fatalf("wanted 1 diff element with a path of %v. got %v elements", depth, len(d))
+	}
+	if bytes > 100<<20 {
+		t.Errorf("wanted at most 100 MB allocated. got %v MB", bytes>>20)
+	}
+}
+
+func TestReadMergeSiblingPaths(t *testing.T) {
+	// Sibling keys share a path prefix. Each diff element must keep
+	// its own path.
+	d, err := ReadMergeString(`{"a":{"b":1,"c":{"d":2,"e":{}},"f":null},"g":3}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []string{}
+	for _, de := range d {
+		got = append(got, de.Path.JsonNode().Json())
+	}
+	sort.Strings(got)
+	want := []string{
+		`["a","b"]`,
+		`["a","c","d"]`,
+		`["a","c","e"]`,
+		`["a","f"]`,
+		`["g"]`,
+	}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("wanted paths %v. got %v", want, got)
 	}
 }

@@ -526,8 +526,10 @@ func ReadMergeString(s string) (Diff, error) {
 func readMergeInto(d Diff, p Path, n JsonNode) Diff {
 	switch n := n.(type) {
 	case jsonObject:
+		// Sibling keys share the backing array of p. That is safe
+		// because each diff element stores a clone of its path.
 		for k, v := range n {
-			d = readMergeInto(d, append(p.clone(), PathKey(k)), v)
+			d = readMergeInto(d, append(p, PathKey(k)), v)
 		}
 		if len(n) == 0 {
 			return append(d, DiffElement{
