@@ -250,3 +250,14 @@ func p(elements ...interface{}) Path {
 	}
 	return p
 }
+
+func TestReadYamlNonFinite(t *testing.T) {
+	// JSON cannot represent NaN or infinity, so rendering such a
+	// node used to panic.
+	for _, s := range []string{`.inf`, `-.inf`, `.nan`, `a: [1, .Inf]`} {
+		_, err := ReadYamlString(s)
+		if err == nil {
+			t.Errorf("ReadYamlString(%q) wanted error. got nil", s)
+		}
+	}
+}
