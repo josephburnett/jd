@@ -206,37 +206,17 @@ func (o jsonObject) patch(
 // OBJECT-SPECIFIC EVENT-DRIVEN DIFF SYSTEM
 // ============================================================================
 
-// objectKeyEvent represents operations on object keys
-type objectKeyEvent interface {
-	diffEvent
-	GetKey() string
-}
-
 // objectKeyAddEvent represents adding a new key to an object
 type objectKeyAddEvent struct {
 	Key   string
 	Value JsonNode
 }
 
-func (e objectKeyAddEvent) String() string {
-	return fmt.Sprintf("OBJECT_KEY_ADD(%s: %s)", e.Key, e.Value.Json())
-}
-
-func (e objectKeyAddEvent) GetType() string { return "OBJECT_KEY_ADD" }
-func (e objectKeyAddEvent) GetKey() string  { return e.Key }
-
 // objectKeyRemoveEvent represents removing a key from an object
 type objectKeyRemoveEvent struct {
 	Key   string
 	Value JsonNode
 }
-
-func (e objectKeyRemoveEvent) String() string {
-	return fmt.Sprintf("OBJECT_KEY_REMOVE(%s: %s)", e.Key, e.Value.Json())
-}
-
-func (e objectKeyRemoveEvent) GetType() string { return "OBJECT_KEY_REMOVE" }
-func (e objectKeyRemoveEvent) GetKey() string  { return e.Key }
 
 // objectKeyDiffEvent represents a key that exists in both objects but with different values
 type objectKeyDiffEvent struct {
@@ -245,16 +225,6 @@ type objectKeyDiffEvent struct {
 	NewValue    JsonNode
 	IsRecursive bool // true if values are compatible containers
 }
-
-func (e objectKeyDiffEvent) String() string {
-	if e.IsRecursive {
-		return fmt.Sprintf("OBJECT_KEY_DIFF_RECURSIVE(%s: %s -> %s)", e.Key, e.OldValue.Json(), e.NewValue.Json())
-	}
-	return fmt.Sprintf("OBJECT_KEY_DIFF(%s: %s -> %s)", e.Key, e.OldValue.Json(), e.NewValue.Json())
-}
-
-func (e objectKeyDiffEvent) GetType() string { return "OBJECT_KEY_DIFF" }
-func (e objectKeyDiffEvent) GetKey() string  { return e.Key }
 
 // objectDiffProcessor processes object diff events
 type objectDiffProcessor struct {
@@ -268,14 +238,10 @@ func newobjectDiffProcessor(path Path, opts *options, strategy patchStrategy) *o
 }
 
 func (p *objectDiffProcessor) ProcessEvents(events []diffEvent) Diff {
-	p.debugLog("Starting to process %d object events", len(events))
-
-	for i, event := range events {
-		p.debugLog("Processing event %d: %s", i, event.String())
+	for _, event := range events {
 		p.processEvent(event)
 	}
 
-	p.debugLog("Final diff has %d elements", len(p.finalDiff))
 	return p.finalDiff
 }
 
@@ -289,14 +255,10 @@ func (p *objectDiffProcessor) processEvent(event diffEvent) {
 		p.processKeydiffEvent(e)
 	case simpleReplaceEvent:
 		p.processsimpleReplaceEvent(e)
-	default:
-		p.debugLog("WARNING: Unknown event type for objectDiffProcessor: %T", event)
 	}
 }
 
 func (p *objectDiffProcessor) processKeyAddEvent(event objectKeyAddEvent) {
-	p.debugLog("Processing key add: %s = %s", event.Key, event.Value.Json())
-
 	// Check if diffing is enabled for this key
 	refinedOpts := refine(p.opts, PathKey(event.Key))
 	if !refinedOpts.diffingOn {
@@ -326,8 +288,6 @@ func (p *objectDiffProcessor) processKeyAddEvent(event objectKeyAddEvent) {
 }
 
 func (p *objectDiffProcessor) processKeyRemoveEvent(event objectKeyRemoveEvent) {
-	p.debugLog("Processing key remove: %s = %s", event.Key, event.Value.Json())
-
 	// Check if diffing is enabled for this key
 	refinedOpts := refine(p.opts, PathKey(event.Key))
 	if !refinedOpts.diffingOn {
@@ -356,9 +316,6 @@ func (p *objectDiffProcessor) processKeyRemoveEvent(event objectKeyRemoveEvent) 
 }
 
 func (p *objectDiffProcessor) processKeydiffEvent(event objectKeyDiffEvent) {
-	p.debugLog("Processing key diff: %s = %s -> %s (recursive=%t)",
-		event.Key, event.OldValue.Json(), event.NewValue.Json(), event.IsRecursive)
-
 	keyPath := append(p.path, PathKey(event.Key))
 
 	// Always refine options for this key
@@ -395,8 +352,6 @@ func (p *objectDiffProcessor) processKeydiffEvent(event objectKeyDiffEvent) {
 }
 
 func (p *objectDiffProcessor) processsimpleReplaceEvent(event simpleReplaceEvent) {
-	p.debugLog("Processing simple replace: %s -> %s", event.OldValue.Json(), event.NewValue.Json())
-
 	var e DiffElement
 	switch p.strategy {
 	case mergePatchStrategy:

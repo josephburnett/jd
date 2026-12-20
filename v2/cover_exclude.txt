@@ -24,25 +24,12 @@ options.go:.*	String
 # Path interface markers — empty methods
 	isPathElement
 
-# Event type boilerplate — GetType, GetKey, String, SetDebug, debugLog
-events.go:.*	GetType
-events.go:.*	String
-events.go:.*	SetDebug
-events.go:.*	debugLog
-
-# List differ debug/strategy boilerplate
-list.go:.*	SetDebug
-list.go:.*	debugLog
-list.go:.*	String
+# List differ strategy boilerplate
 list.go:.*	hasCommonElements
 
-# Set/multiset/object event type boilerplate
-set.go:.*	GetType
-multiset.go:.*	GetType
+# Set/multiset boilerplate
 multiset.go:.*	Diff
 multiset.go:.*	Patch
-object.go:.*	GetType
-object.go:.*	GetKey
 set.go:.*	Diff
 set.go:.*	Patch
 
