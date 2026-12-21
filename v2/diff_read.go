@@ -491,6 +491,13 @@ func readPatchDiffElement(patch []patchElement) (DiffElement, []patchElement, er
 			return d, nil, err
 		}
 		d.Add = []JsonNode{addValue}
+		if len(d.Path) == 0 {
+			// RFC 6902 section 4.1: an "add" at the root replaces
+			// the whole document. There is no old value to check
+			// strictly, so patch with the merge strategy, which
+			// returns the new value whatever the current type.
+			d.Metadata.Merge = true
+		}
 		return d, patch[1:], nil
 	default:
 		return d, nil, fmt.Errorf("invalid JSON Patch: must be test/remove or add ops")

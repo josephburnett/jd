@@ -336,3 +336,38 @@ func TestMyersManyMatches(t *testing.T) {
 		t.Errorf("wanted at most 50 MB allocated. got %v MB", bytes>>20)
 	}
 }
+
+func TestIssue135(t *testing.T) {
+	// https://github.com/josephburnett/jd/issues/135
+	// RFC 6902 section 4.1: an "add" with an empty path replaces
+	// the whole document.
+	for _, tc := range []struct {
+		doc   string
+		patch string
+		want  string
+	}{
+		{`{"foo":"bar"}`, `[{"op":"add","path":"","value":{"baz":"qux"}}]`, `{"baz":"qux"}`},
+		{`[1,2]`, `[{"op":"add","path":"","value":{"baz":"qux"}}]`, `{"baz":"qux"}`},
+		{`{"foo":"bar"}`, `[{"op":"add","path":"","value":[1,2]}]`, `[1,2]`},
+	} {
+		node, err := ReadJsonString(tc.doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, err := ReadPatchString(tc.patch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := node.Patch(d)
+		if err != nil {
+			t.Fatalf("doc %v patch %v: wanted no err. got %v", tc.doc, tc.patch, err)
+		}
+		want, err := ReadJsonString(tc.want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !got.Equals(want) {
+			t.Errorf("doc %v patch %v: wanted %v. got %v", tc.doc, tc.patch, want.Json(), got.Json())
+		}
+	}
+}
