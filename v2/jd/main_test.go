@@ -74,6 +74,15 @@ func TestMain(t *testing.T) {
 		out:      ref(`{}`),
 		exitCode: 0,
 	}, {
+		name: "replace array with empty object in merge mode",
+		files: map[string]string{
+			"a.json": `[1,2]`,
+			"b.json": `{}`,
+		},
+		args:     []string{"-f", "merge", "a.json", "b.json"},
+		out:      ref(`{}`),
+		exitCode: 1,
+	}, {
 		name: "diff in patch mode",
 		files: map[string]string{
 			"a.json": `{"foo":"bar"}`,

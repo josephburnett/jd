@@ -317,9 +317,7 @@ func diff(a, b string, options []jd.Option) (string, bool, error) {
 		if err != nil {
 			return "", false, err
 		}
-		if str != "{}" {
-			haveDiff = true
-		}
+		haveDiff = len(diff) > 0
 	default:
 		return "", false, fmt.Errorf("Invalid format: %q", *format)
 	}
