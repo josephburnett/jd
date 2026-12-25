@@ -29,12 +29,25 @@ type indexPair struct {
 	Right int
 }
 
+type lcsRow struct {
+	first int
+	cells []int
+}
+
+func (row lcsRow) at(y int) int {
+	i := y - row.first
+	if i < 0 || i >= len(row.cells) {
+		return 0
+	}
+	return row.cells[i]
+}
+
 type lcsImpl struct {
 	left    []JsonNode
 	right   []JsonNode
 	options *options
 	/* for caching */
-	table      [][]int
+	table      []lcsRow
 	indexPairs []indexPair
 	values     []JsonNode
 }
@@ -56,32 +69,52 @@ func newLcsWithOptions(left, right []JsonNode, opts *options) lcs {
 	}
 }
 
-func (lcs *lcsImpl) calcTable(ctx context.Context) (table [][]int, err error) {
+// Equal elements at the ends are a lower bound on the length of the LCS.
+func (lcs *lcsImpl) commonEnds(ctx context.Context) int {
+	if len(lcs.options.apply) != 0 || len(lcs.options.retain) != 0 {
+		return 0 // Path-specific equality can depend on the index being compared.
+	}
+	left, right := lcs.left, lcs.right
+	shorter := min(len(left), len(right))
+	prefix := 0
+	for prefix < shorter && ctx.Err() == nil && left[prefix].Equals(right[prefix]) {
+		prefix++
+	}
+	suffix := 0
+	for suffix < shorter-prefix && ctx.Err() == nil && left[len(left)-1-suffix].Equals(right[len(right)-1-suffix]) {
+		suffix++
+	}
+	return prefix + suffix
+}
+
+func (lcs *lcsImpl) calcTable(ctx context.Context) (table []lcsRow, err error) {
 	if lcs.table != nil {
 		return lcs.table, nil
 	}
 
-	sizeX := len(lcs.left) + 1
-	sizeY := len(lcs.right) + 1
-
-	table = make([][]int, sizeX)
-	for x := 0; x < sizeX; x++ {
-		table[x] = make([]int, sizeY)
+	common := lcs.commonEnds(ctx)
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-
-	for y := 1; y < sizeY; y++ {
-		select { // check in each y to save some time
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		default:
-			// nop
-		}
-		for x := 1; x < sizeX; x++ {
+	// An optimal path can skip at most this many elements from either side.
+	// Scores outside that band cannot contribute to the final subsequence.
+	leftSkips, rightSkips := len(lcs.left)-common, len(lcs.right)-common
+	table = make([]lcsRow, len(lcs.left)+1)
+	for x := 1; x < len(table); x++ {
+		first := max(1, x-leftSkips)
+		last := min(len(lcs.right), x+rightSkips)
+		row := lcsRow{first: first, cells: make([]int, last-first+1)}
+		table[x] = row
+		prev := table[x-1]
+		for y := first; y <= last; y++ {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			increment := 0
 			if lcs.equal(x-1, y-1) {
 				increment = 1
 			}
-			table[x][y] = max(table[x-1][y-1]+increment, table[x-1][y], table[x][y-1])
+			row.cells[y-first] = max(prev.at(y-1)+increment, row.at(y-1), prev.at(y))
 		}
 	}
 
@@ -111,7 +144,7 @@ func (lcs *lcsImpl) LengthContext(ctx context.Context) (length int, err error) {
 	if err != nil {
 		return 0, err
 	}
-	return table[len(lcs.left)][len(lcs.right)], nil
+	return table[len(lcs.left)].at(len(lcs.right)), nil
 }
 
 // IndexPairs implements lcs.IndexPairs()
@@ -131,15 +164,15 @@ func (lcs *lcsImpl) IndexPairsContext(ctx context.Context) (pairs []indexPair, e
 		return nil, err
 	}
 
-	pairs = make([]indexPair, table[len(table)-1][len(table[0])-1])
+	pairs = make([]indexPair, table[len(lcs.left)].at(len(lcs.right)))
 
 	for x, y := len(lcs.left), len(lcs.right); x > 0 && y > 0; {
-		if table[x][y] > 0 && lcs.equal(x-1, y-1) {
-			pairs[table[x][y]-1] = indexPair{Left: x - 1, Right: y - 1}
+		if score := table[x].at(y); score > 0 && lcs.equal(x-1, y-1) {
+			pairs[score-1] = indexPair{Left: x - 1, Right: y - 1}
 			x--
 			y--
 		} else {
-			if table[x-1][y] >= table[x][y-1] {
+			if table[x-1].at(y) >= table[x].at(y-1) {
 				x--
 			} else {
 				y--
