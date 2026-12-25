@@ -3,6 +3,7 @@ package jd
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 )
 
 // JsonNode is a JSON value, collection of values, or a void representing
@@ -114,13 +115,13 @@ func NewJsonNode(n interface{}) (JsonNode, error) {
 		if err != nil {
 			return nil, err
 		}
-		return jsonNumber(f), nil
+		return newJsonNumber(f)
 	case float64:
-		return jsonNumber(t), nil
+		return newJsonNumber(t)
 	case int:
 		return jsonNumber(t), nil
 	case jsonNumber:
-		return t, nil
+		return newJsonNumber(float64(t))
 	case string:
 		return jsonString(t), nil
 	case jsonString:
@@ -136,6 +137,14 @@ func NewJsonNode(n interface{}) (JsonNode, error) {
 	default:
 		return nil, fmt.Errorf("unsupported type %T", t)
 	}
+}
+
+// newJsonNumber rejects NaN and infinity, which JSON cannot represent.
+func newJsonNumber(f float64) (JsonNode, error) {
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return nil, fmt.Errorf("unsupported number %v: JSON numbers must be finite", f)
+	}
+	return jsonNumber(f), nil
 }
 
 func nodeList(n ...JsonNode) []JsonNode {

@@ -190,7 +190,7 @@ func (l jsonList) patch(pathBehind, pathAhead Path, before, removeValues, addVal
 
 	// Recursive case
 	if len(rest) > 0 {
-		if int(i) > len(l)-1 {
+		if int(i) < 0 || int(i) > len(l)-1 {
 			return nil, fmt.Errorf("patch index out of bounds: %v", i)
 		}
 		patchedNode, err := l[i].patch(append(pathBehind, n), rest, nil, removeValues, addValues, nil, strategy)
@@ -227,6 +227,11 @@ func (l jsonList) patch(pathBehind, pathAhead Path, before, removeValues, addVal
 		}
 	}
 
+	// Index must be within the list or one past its end
+	if int(i) < 0 || int(i) > len(l) {
+		return nil, fmt.Errorf("patch index out of bounds: %v", i)
+	}
+
 	// Patch list
 	for len(removeValues) > 0 {
 		if int(i) > len(l)-1 {
@@ -239,9 +244,7 @@ func (l jsonList) patch(pathBehind, pathAhead Path, before, removeValues, addVal
 		removeValues = removeValues[1:]
 	}
 	l2 := make(jsonList, i)
-	if int(i) <= len(l) {
-		copy(l2, l[:i])
-	}
+	copy(l2, l[:i])
 	l2 = append(l2, addValues...)
 	if int(i) < len(l) {
 		l2 = append(l2, l[i:]...)
@@ -278,21 +281,6 @@ const (
 	listProcessingContainerDiff
 )
 
-func (s listDiffProcessorState) String() string {
-	switch s {
-	case listIdle:
-		return "listIdle"
-	case listAccumulatingChanges:
-		return "listAccumulatingChanges"
-	case listProcessingMatch:
-		return "listProcessingMatch"
-	case listProcessingContainerDiff:
-		return "listProcessingContainerDiff"
-	default:
-		return fmt.Sprintf("LIST_UNKNOWN(%d)", s)
-	}
-}
-
 // listDiffProcessor processes diff events using a state machine
 type listDiffProcessor struct {
 	state       listDiffProcessorState
@@ -309,9 +297,6 @@ type listDiffProcessor struct {
 	// Context tracking
 	lastProcessedElement JsonNode
 	nextAfterElement     JsonNode // The element that should appear as After context
-
-	// Debug info
-	debug bool
 }
 
 func newlistDiffProcessor(basePath Path, pathIndex PathIndex, previous JsonNode, a, b jsonList, opts *options, strategy patchStrategy) *listDiffProcessor {
@@ -325,34 +310,17 @@ func newlistDiffProcessor(basePath Path, pathIndex PathIndex, previous JsonNode,
 		contextMgr:           newcontextManager(a, b),
 		lastProcessedElement: previous,
 		nextAfterElement:     voidNode{}, // Default to void
-		debug:                false,      // Disable debugging
-	}
-}
-
-func (p *listDiffProcessor) SetDebug(debug bool) {
-	p.debug = debug
-	p.pathCalc.SetDebug(debug)
-	p.contextMgr.SetDebug(debug)
-}
-
-func (p *listDiffProcessor) debugLog(format string, args ...interface{}) {
-	if p.debug {
-		fmt.Printf("[listDiffProcessor:%s] "+format+"\n", append([]interface{}{p.state}, args...)...)
 	}
 }
 
 func (p *listDiffProcessor) ProcessEvents(events []diffEvent) Diff {
-	p.debugLog("Starting to process %d events", len(events))
-
-	for i, event := range events {
-		p.debugLog("Processing event %d: %s", i, event.String())
+	for _, event := range events {
 		p.processEvent(event)
 	}
 
 	// Finalize any accumulated changes
 	p.finalize()
 
-	p.debugLog("Final diff has %d elements", len(p.finalDiff))
 	return p.finalDiff
 }
 
@@ -368,14 +336,10 @@ func (p *listDiffProcessor) processEvent(event diffEvent) {
 		p.processaddEvent(e)
 	case replaceEvent:
 		p.processreplaceEvent(e)
-	default:
-		p.debugLog("WARNING: Unknown event type: %T", event)
 	}
 }
 
 func (p *listDiffProcessor) processmatchEvent(event matchEvent) {
-	p.debugLog("Processing match: A[%d]=B[%d]", event.AIndex, event.BIndex)
-
 	// If we were accumulating changes, finalize them first
 	if p.state == listAccumulatingChanges {
 		// The matched element becomes the After context for the previous operation
@@ -391,8 +355,6 @@ func (p *listDiffProcessor) processmatchEvent(event matchEvent) {
 }
 
 func (p *listDiffProcessor) processcontainerDiffEvent(event containerDiffEvent) {
-	p.debugLog("Processing container diff: A[%d] vs B[%d]", event.AIndex, event.BIndex)
-
 	// If we were accumulating changes, finalize them first
 	if p.state == listAccumulatingChanges {
 		// The After context should be the element from original array A that comes after the previous operation
@@ -404,16 +366,11 @@ func (p *listDiffProcessor) processcontainerDiffEvent(event containerDiffEvent) 
 
 	// Perform recursive diff
 	subPath := p.pathCalc.CurrentPath()
-	p.debugLog("Container diff sub-path: %v", subPath)
 	// Refine options for the current index
 	currentIndex := p.pathCalc.GetCurrentIndex()
 	refinedOpts := refine(p.opts, currentIndex)
 	subDiff := event.AElement.diff(event.BElement, subPath, refinedOpts, p.strategy)
 
-	p.debugLog("Sub-diff has %d elements with paths:", len(subDiff))
-	for i, elem := range subDiff {
-		p.debugLog("  Sub-diff %d: path=%v", i, elem.Path)
-	}
 	p.finalDiff = append(p.finalDiff, subDiff...)
 
 	p.pathCalc.AdvanceForContainer()
@@ -423,31 +380,24 @@ func (p *listDiffProcessor) processcontainerDiffEvent(event containerDiffEvent) 
 }
 
 func (p *listDiffProcessor) processremoveEvent(event removeEvent) {
-	p.debugLog("Processing remove: A[%d]", event.AIndex)
-
 	// Check if diffing is enabled for the current index
 	currentIndex := p.pathCalc.GetCurrentIndex()
 	refinedOpts := refine(p.opts, currentIndex)
 	if !refinedOpts.diffingOn {
-		p.debugLog("Skipping remove at index %v - diffing is off", currentIndex)
-		p.pathCalc.AdvanceForRemove()
 		return
 	}
 
 	p.ensureAccumulatingState()
 	p.currentDiff.Remove = append(p.currentDiff.Remove, event.Element)
-	p.pathCalc.AdvanceForRemove()
-	// For removes, advance A cursor but not B cursor
+	// For removes, the path stays the same because the list is getting
+	// shorter but we're moving to the next element.
 }
 
 func (p *listDiffProcessor) processaddEvent(event addEvent) {
-	p.debugLog("Processing add: B[%d]", event.BIndex)
-
 	// Check if diffing is enabled for the current index
 	currentIndex := p.pathCalc.GetCurrentIndex()
 	refinedOpts := refine(p.opts, currentIndex)
 	if !refinedOpts.diffingOn {
-		p.debugLog("Skipping add at index %v - diffing is off", currentIndex)
 		p.pathCalc.AdvanceForAdd()
 		return
 	}
@@ -459,13 +409,10 @@ func (p *listDiffProcessor) processaddEvent(event addEvent) {
 }
 
 func (p *listDiffProcessor) processreplaceEvent(event replaceEvent) {
-	p.debugLog("Processing replace: A[%d] -> B[%d]", event.AIndex, event.BIndex)
-
 	// Check if diffing is enabled for the current index
 	currentIndex := p.pathCalc.GetCurrentIndex()
 	refinedOpts := refine(p.opts, currentIndex)
 	if !refinedOpts.diffingOn {
-		p.debugLog("Skipping replace at index %v - diffing is off", currentIndex)
 		p.pathCalc.AdvanceForReplace()
 		return
 	}
@@ -484,7 +431,6 @@ func (p *listDiffProcessor) ensureAccumulatingState() {
 }
 
 func (p *listDiffProcessor) startAccumulating() {
-	p.debugLog("Starting to accumulate changes at path %s", p.pathCalc.CurrentPath())
 	p.state = listAccumulatingChanges
 
 	// Use the last processed element as Before context
@@ -502,9 +448,6 @@ func (p *listDiffProcessor) finalizeCurrentDiff() {
 	}
 
 	if len(p.currentDiff.Remove) > 0 || len(p.currentDiff.Add) > 0 {
-		p.debugLog("Finalizing accumulated diff with %d removes, %d adds at path %s, pathIndex=%d",
-			len(p.currentDiff.Remove), len(p.currentDiff.Add), p.pathCalc.CurrentPath(), p.pathCalc.pathIndex)
-
 		// Use the pre-calculated After context
 		p.currentDiff.After = []JsonNode{p.nextAfterElement}
 
@@ -527,24 +470,12 @@ func (p *listDiffProcessor) finalize() {
 type pathCalculator struct {
 	basePath  Path
 	pathIndex PathIndex
-	debug     bool
 }
 
 func newpathCalculator(basePath Path, pathIndex PathIndex) *pathCalculator {
 	return &pathCalculator{
 		basePath:  basePath,
 		pathIndex: pathIndex,
-		debug:     false,
-	}
-}
-
-func (pc *pathCalculator) SetDebug(debug bool) {
-	pc.debug = debug
-}
-
-func (pc *pathCalculator) debugLog(format string, args ...interface{}) {
-	if pc.debug {
-		fmt.Printf("[pathCalculator] "+format+"\n", args...)
 	}
 }
 
@@ -557,27 +488,18 @@ func (pc *pathCalculator) GetCurrentIndex() PathIndex {
 }
 
 func (pc *pathCalculator) AdvanceForMatch() {
-	pc.debugLog("Advancing path for match: %d -> %d", pc.pathIndex, pc.pathIndex+1)
 	pc.pathIndex++
 }
 
 func (pc *pathCalculator) AdvanceForAdd() {
-	pc.debugLog("Advancing path for add: %d -> %d", pc.pathIndex, pc.pathIndex+1)
 	pc.pathIndex += 1 // Path advances by 1 per added element
 }
 
-func (pc *pathCalculator) AdvanceForRemove() {
-	pc.debugLog("Advancing path for remove: %d (no change)", pc.pathIndex)
-	// Path stays same because list is getting shorter but we're moving to next element
-}
-
 func (pc *pathCalculator) AdvanceForReplace() {
-	pc.debugLog("Advancing path for replace: %d -> %d", pc.pathIndex, pc.pathIndex+1)
 	pc.pathIndex++
 }
 
 func (pc *pathCalculator) AdvanceForContainer() {
-	pc.debugLog("Advancing path for container: %d -> %d", pc.pathIndex, pc.pathIndex+1)
 	pc.pathIndex++
 }
 
@@ -587,7 +509,6 @@ type contextManager struct {
 	originalB jsonList
 	aIndex    int
 	bIndex    int
-	debug     bool
 }
 
 func newcontextManager(a, b jsonList) *contextManager {
@@ -596,22 +517,10 @@ func newcontextManager(a, b jsonList) *contextManager {
 		originalB: b,
 		aIndex:    0,
 		bIndex:    0,
-		debug:     false,
-	}
-}
-
-func (cm *contextManager) SetDebug(debug bool) {
-	cm.debug = debug
-}
-
-func (cm *contextManager) debugLog(format string, args ...interface{}) {
-	if cm.debug {
-		fmt.Printf("[contextManager] "+format+"\n", args...)
 	}
 }
 
 func (cm *contextManager) SetCursors(aIndex, bIndex int) {
-	cm.debugLog("Setting cursors: A=%d, B=%d", aIndex, bIndex)
 	cm.aIndex = aIndex
 	cm.bIndex = bIndex
 }
@@ -741,6 +650,15 @@ type myersEdit struct {
 	Value JsonNode // The value being operated on
 }
 
+// myersTraceLimit bounds the number of V entries myersDiff keeps for
+// backtracking. Step D keeps the 2D+1 entries it can read back, so the
+// trace for an edit distance D holds (D+1)^2 entries and the limit is
+// reached past D = 2047 (32 MiB of ints). Below it the edits are
+// Myers' optimal edits. Above it myersDiff stops and returns
+// trimmedReplaceEdits instead, which is linear in time and memory but
+// only keeps the common prefix and suffix.
+const myersTraceLimit = 1 << 22
+
 // myersDiff implements Myers' O(ND) diff algorithm
 func myersDiff(a, b jsonList, opts *options) []myersEdit {
 	N := len(a)
@@ -751,11 +669,17 @@ func myersDiff(a, b jsonList, opts *options) []myersEdit {
 	V := make([]int, 2*MAX+1)
 
 	var trace [][]int
+	traceSize := 0
 
 	for D := 0; D <= MAX; D++ {
-		// Copy current V for trace
-		currentV := make([]int, len(V))
-		copy(currentV, V)
+		// Keep V for diagonals -D..D for backtracking. Those are the
+		// only entries buildMyersEdits reads at step D.
+		traceSize += 2*D + 1
+		if traceSize > myersTraceLimit {
+			return trimmedReplaceEdits(a, b, opts)
+		}
+		currentV := make([]int, 2*D+1)
+		copy(currentV, V[MAX-D:MAX+D+1])
 		trace = append(trace, currentV)
 
 		for k := -D; k <= D; k += 2 {
@@ -787,47 +711,48 @@ func myersDiff(a, b jsonList, opts *options) []myersEdit {
 	return []myersEdit{}
 }
 
-// buildMyersEdits reconstructs the edit sequence from Myers' algorithm trace
+// buildMyersEdits reconstructs the edit sequence from Myers' algorithm
+// trace. trace[D] holds V for diagonals -D..D, so diagonal k is at
+// index k+D.
 func buildMyersEdits(a, b jsonList, trace [][]int, opts *options) []myersEdit {
 	var edits []myersEdit
 	N := len(a)
 	M := len(b)
-	MAX := N + M
 
 	x, y := N, M
 
-	// Backtrack through the trace
+	// Backtrack through the trace, collecting edits from last to first.
 	for D := len(trace) - 1; D > 0; D-- {
 		prevV := trace[D]
 
 		k := x - y
 
 		var prevK int
-		if k == -D || (k != D && prevV[k-1+MAX] < prevV[k+1+MAX]) {
+		if k == -D || (k != D && prevV[k-1+D] < prevV[k+1+D]) {
 			prevK = k + 1
 		} else {
 			prevK = k - 1
 		}
 
-		prevX := prevV[prevK+MAX]
+		prevX := prevV[prevK+D]
 		prevY := prevX - prevK
 
 		// Add any diagonal moves (matches) first
 		for x > prevX && y > prevY {
 			x--
 			y--
-			edits = append([]myersEdit{{Type: "match", AIdx: x, BIdx: y, Value: a[x]}}, edits...)
+			edits = append(edits, myersEdit{Type: "match", AIdx: x, BIdx: y, Value: a[x]})
 		}
 
 		// Add the edit operation
 		if x > prevX {
 			// Deletion
 			x--
-			edits = append([]myersEdit{{Type: "delete", AIdx: x, Value: a[x]}}, edits...)
+			edits = append(edits, myersEdit{Type: "delete", AIdx: x, Value: a[x]})
 		} else if y > prevY {
 			// Insertion
 			y--
-			edits = append([]myersEdit{{Type: "insert", BIdx: y, Value: b[y]}}, edits...)
+			edits = append(edits, myersEdit{Type: "insert", BIdx: y, Value: b[y]})
 		}
 	}
 
@@ -835,9 +760,42 @@ func buildMyersEdits(a, b jsonList, trace [][]int, opts *options) []myersEdit {
 	for x > 0 && y > 0 && a[x-1].equals(b[y-1], opts) {
 		x--
 		y--
-		edits = append([]myersEdit{{Type: "match", AIdx: x, BIdx: y, Value: a[x]}}, edits...)
+		edits = append(edits, myersEdit{Type: "match", AIdx: x, BIdx: y, Value: a[x]})
 	}
 
+	for i, j := 0, len(edits)-1; i < j; i, j = i+1, j-1 {
+		edits[i], edits[j] = edits[j], edits[i]
+	}
+	return edits
+}
+
+// trimmedReplaceEdits matches the common prefix and suffix of a and b
+// and replaces everything between them. It is a correct edit sequence
+// but not a minimal one.
+func trimmedReplaceEdits(a, b jsonList, opts *options) []myersEdit {
+	prefix := 0
+	for prefix < len(a) && prefix < len(b) && a[prefix].equals(b[prefix], opts) {
+		prefix++
+	}
+	suffix := 0
+	for suffix < len(a)-prefix && suffix < len(b)-prefix &&
+		a[len(a)-1-suffix].equals(b[len(b)-1-suffix], opts) {
+		suffix++
+	}
+	edits := make([]myersEdit, 0, len(a)+len(b)-prefix-suffix)
+	for i := 0; i < prefix; i++ {
+		edits = append(edits, myersEdit{Type: "match", AIdx: i, BIdx: i, Value: a[i]})
+	}
+	for i := prefix; i < len(a)-suffix; i++ {
+		edits = append(edits, myersEdit{Type: "delete", AIdx: i, Value: a[i]})
+	}
+	for j := prefix; j < len(b)-suffix; j++ {
+		edits = append(edits, myersEdit{Type: "insert", BIdx: j, Value: b[j]})
+	}
+	for i := 0; i < suffix; i++ {
+		ai, bi := len(a)-suffix+i, len(b)-suffix+i
+		edits = append(edits, myersEdit{Type: "match", AIdx: ai, BIdx: bi, Value: a[ai]})
+	}
 	return edits
 }
 

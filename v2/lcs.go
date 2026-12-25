@@ -34,8 +34,8 @@ type lcsRow struct {
 	cells []int
 }
 
-func (row lcsRow) at(x int) int {
-	i := x - row.first
+func (row lcsRow) at(y int) int {
+	i := y - row.first
 	if i < 0 || i >= len(row.cells) {
 		return 0
 	}
@@ -99,35 +99,37 @@ func (lcs *lcsImpl) calcTable(ctx context.Context) (table []lcsRow, err error) {
 	// An optimal path can skip at most this many elements from either side.
 	// Scores outside that band cannot contribute to the final subsequence.
 	leftSkips, rightSkips := len(lcs.left)-common, len(lcs.right)-common
-	table = make([]lcsRow, len(lcs.right)+1)
-	for y := 1; y < len(table); y++ {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		first := max(0, y-rightSkips)
-		last := min(len(lcs.left), y+leftSkips)
+	table = make([]lcsRow, len(lcs.left)+1)
+	for x := 1; x < len(table); x++ {
+		first := max(1, x-leftSkips)
+		last := min(len(lcs.right), x+rightSkips)
 		row := lcsRow{first: first, cells: make([]int, last-first+1)}
-		table[y] = row
-		prev := table[y-1]
-		for x := max(1, first); x <= last; x++ {
+		table[x] = row
+		prev := table[x-1]
+		for y := first; y <= last; y++ {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			increment := 0
-			// Use options-aware equality check with path-specific refinement
-			leftIndex := x - 1
-			rightIndex := y - 1
-
-			// Refine options for the specific left index to handle PathOptions
-			refinedOpts := refine(lcs.options, PathIndex(leftIndex))
-			allOpts := append(refinedOpts.apply, refinedOpts.retain...)
-
-			if lcs.left[leftIndex].Equals(lcs.right[rightIndex], allOpts...) {
+			if lcs.equal(x-1, y-1) {
 				increment = 1
 			}
-			row.cells[x-first] = max(prev.at(x-1)+increment, row.at(x-1), prev.at(x))
+			row.cells[y-first] = max(prev.at(y-1)+increment, row.at(y-1), prev.at(y))
 		}
 	}
 
 	lcs.table = table
 	return table, nil
+}
+
+// equal compares left[leftIndex] and right[rightIndex] with options
+// refined for the left index. The table and the walk back in
+// IndexPairsContext must use the same comparison or the walk back can
+// find more matches than the table counted.
+func (lcs *lcsImpl) equal(leftIndex, rightIndex int) bool {
+	refinedOpts := refine(lcs.options, PathIndex(leftIndex))
+	allOpts := append(refinedOpts.apply, refinedOpts.retain...)
+	return lcs.left[leftIndex].Equals(lcs.right[rightIndex], allOpts...)
 }
 
 // Length implements lcs.Length()
@@ -142,7 +144,7 @@ func (lcs *lcsImpl) LengthContext(ctx context.Context) (length int, err error) {
 	if err != nil {
 		return 0, err
 	}
-	return table[len(lcs.right)].at(len(lcs.left)), nil
+	return table[len(lcs.left)].at(len(lcs.right)), nil
 }
 
 // IndexPairs implements lcs.IndexPairs()
@@ -162,15 +164,15 @@ func (lcs *lcsImpl) IndexPairsContext(ctx context.Context) (pairs []indexPair, e
 		return nil, err
 	}
 
-	pairs = make([]indexPair, table[len(lcs.right)].at(len(lcs.left)))
+	pairs = make([]indexPair, table[len(lcs.left)].at(len(lcs.right)))
 
 	for x, y := len(lcs.left), len(lcs.right); x > 0 && y > 0; {
-		if lcs.left[x-1].Equals(lcs.right[y-1]) {
-			pairs[table[y].at(x)-1] = indexPair{Left: x - 1, Right: y - 1}
+		if score := table[x].at(y); score > 0 && lcs.equal(x-1, y-1) {
+			pairs[score-1] = indexPair{Left: x - 1, Right: y - 1}
 			x--
 			y--
 		} else {
-			if table[y].at(x-1) >= table[y-1].at(x) {
+			if table[x-1].at(y) >= table[x].at(y-1) {
 				x--
 			} else {
 				y--

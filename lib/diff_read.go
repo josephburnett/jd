@@ -75,6 +75,9 @@ func readDiff(s string) (Diff, error) {
 			if !ok {
 				return errorfAt(i, "Invalid path. Want JSON list. Got %T.", p)
 			}
+			if err := path(pa).checkLength(); err != nil {
+				return errorfAt(i, "Invalid path. %v", err.Error())
+			}
 			de = DiffElement{
 				Path:      path(pa).clone(),
 				OldValues: []JsonNode{},
@@ -260,7 +263,7 @@ func readMergeInto(d Diff, p path, n JsonNode) Diff {
 	switch n := n.(type) {
 	case jsonObject:
 		for k, v := range n {
-			d = readMergeInto(d, append(p.clone(), jsonString(k)), v)
+			d = readMergeInto(d, append(p, jsonString(k)), v)
 		}
 		if len(n) == 0 {
 			return append(d, DiffElement{

@@ -7,6 +7,9 @@ import (
 func patchAll(n JsonNode, d Diff) (JsonNode, error) {
 	var err error
 	for _, de := range d {
+		if err := checkPathLength(len(de.Path)); err != nil {
+			return nil, err
+		}
 		strategy := strictPatchStrategy
 		if de.Metadata.Merge {
 			strategy = mergePatchStrategy
@@ -35,7 +38,9 @@ func patch(
 			return nil, fmt.Errorf("merge patch path must be composed of only strings: found %T", next)
 		}
 		o := newJsonObject()
-		value, err := node.patch(append(pathBehind.clone(), key), rest, before, oldValues, newValues, after, strategy)
+		// pathBehind is only read to format errors, so it can be
+		// extended in place instead of copied at every level.
+		value, err := node.patch(append(pathBehind, key), rest, before, oldValues, newValues, after, strategy)
 		if err != nil {
 			return nil, err
 		}

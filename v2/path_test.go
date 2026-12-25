@@ -54,6 +54,20 @@ func TestNewPathEdgeCases(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for bool in path")
 	}
+	// Longest allowed path
+	long := make(jsonArray, maxPathLength)
+	for i := range long {
+		long[i] = jsonString("a")
+	}
+	p, err = NewPath(long)
+	if err != nil || len(p) != maxPathLength {
+		t.Fatalf("expected path of length %v. got %v, %v", maxPathLength, len(p), err)
+	}
+	// Path too long
+	_, err = NewPath(append(long, jsonString("a")))
+	if err == nil {
+		t.Fatal("expected error for path longer than the maximum")
+	}
 }
 
 func TestPathJsonNodeMultiset(t *testing.T) {
