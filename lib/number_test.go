@@ -9,6 +9,9 @@ func TestNumberJson(t *testing.T) {
 	checkJson(ctx, `0`, `0`)
 	checkJson(ctx, `0.0`, `0`)
 	checkJson(ctx, `0.01`, `0.01`)
+	checkJson(ctx, `1e20`, `1e+20`)
+	checkJson(ctx, `1.1e20`, `1.1e+20`)
+	checkJson(ctx, `{"n":[-1e20]}`, `{"n":[-1e+20]}`)
 }
 
 func TestNumberEqual(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"math"
+	"strconv"
 )
 
 type jsonNumber float64
@@ -19,7 +20,18 @@ func (n jsonNumber) Yaml(_ ...Metadata) string {
 }
 
 func (n jsonNumber) raw() interface{} {
-	return float64(n)
+	f := float64(n)
+	// Use exponential notation one decade earlier than encoding/json.
+	if abs := math.Abs(f); abs >= 1e20 && abs < 1e21 {
+		return exponentialNumber(f)
+	}
+	return f
+}
+
+type exponentialNumber float64
+
+func (n exponentialNumber) MarshalJSON() ([]byte, error) {
+	return strconv.AppendFloat(nil, float64(n), 'g', -1, 64), nil
 }
 
 func (n1 jsonNumber) Equals(node JsonNode, metadata ...Metadata) bool {

@@ -56,6 +56,21 @@ func TestNumberJson(t *testing.T) {
 			expected: `0.00001`,
 		},
 		{
+			name:     "large power of ten",
+			input:    `1e20`,
+			expected: `1e+20`,
+		},
+		{
+			name:     "large decimal",
+			input:    `1.1e20`,
+			expected: `1.1e+20`,
+		},
+		{
+			name:     "nested large negative number",
+			input:    `{"n":[-1e20]}`,
+			expected: `{"n":[-1e+20]}`,
+		},
+		{
 			name:     "number with whitespace",
 			input:    ` 42 `,
 			expected: `42`,
