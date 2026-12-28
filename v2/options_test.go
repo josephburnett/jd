@@ -236,6 +236,36 @@ func TestRefine(t *testing.T) {
 		element:   PathKey("foo"),
 		wantApply: []Option{SET},
 		wantRest:  nil,
+	}, {
+		name:      "non-matching nested path option is ignored",
+		opts:      []Option{PathOption(Path{PathKey("foo"), PathKey("bar")}, SET)},
+		element:   PathKey("baz"),
+		wantApply: nil,
+		wantRest:  nil,
+	}, {
+		name:      "non-matching path option ending in set is ignored",
+		opts:      []Option{PathOption(Path{PathKey("foo"), PathSet{}})},
+		element:   PathKey("baz"),
+		wantApply: nil,
+		wantRest:  nil,
+	}, {
+		name:      "non-matching path option ending in multiset is ignored",
+		opts:      []Option{PathOption(Path{PathKey("foo"), PathMultiset{}})},
+		element:   PathKey("baz"),
+		wantApply: nil,
+		wantRest:  nil,
+	}, {
+		name:      "single-key path option is retained when element is nil",
+		opts:      []Option{PathOption(Path{PathKey("foo")}, SET)},
+		element:   nil,
+		wantApply: nil,
+		wantRest:  []Option{PathOption(Path{PathKey("foo")}, SET)},
+	}, {
+		name:      "path option ending in set is retained when element is nil",
+		opts:      []Option{PathOption(Path{PathKey("foo"), PathSet{}})},
+		element:   nil,
+		wantApply: nil,
+		wantRest:  []Option{PathOption(Path{PathKey("foo"), PathSet{}})},
 	}}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -386,6 +416,36 @@ func TestPathOption(t *testing.T) {
 		a:            `[{"nested":[1,2,3]}, {"nested":[4,5,6]}]`,
 		b:            `[{"nested":[4,5,6]}, {"nested":[1,2,3]}]`, // root as set (reordered), but nested lists should remain as lists
 		expectedDiff: strPtr(""),                                 // Should be empty since root array as set has same elements
+	}, {
+		name:         "nested SET option does not leak to sibling object with same key",
+		opts:         `[{"@":["data","tags"],"^":["SET"]}]`,
+		a:            `{"data":{"tags":[1,2,3]},"other":{"tags":[1,2,3]}}`,
+		b:            `{"data":{"tags":[3,1,2]},"other":{"tags":[3,1,2]}}`,
+		expectedDiff: strPtr("@ [\"other\",\"tags\",0]\n[\n+ 3\n  1\n@ [\"other\",\"tags\",3]\n  2\n- 3\n]\n"),
+	}, {
+		name:         "nested precision option does not leak to sibling object with same key",
+		opts:         `[{"@":["data","temp"],"^":[{"precision":0.1}]}]`,
+		a:            `{"data":{"temp":1.05},"other":{"temp":1.05}}`,
+		b:            `{"data":{"temp":1.07},"other":{"temp":1.07}}`,
+		expectedDiff: strPtr("@ [\"other\",\"temp\"]\n- 1.05\n+ 1.07\n"),
+	}, {
+		name:         "PathSet path option does not leak SET to sibling array",
+		opts:         `[{"@":["tags",{}],"^":[]}]`,
+		a:            `{"tags":[1,2,3],"other":[1,2,3]}`,
+		b:            `{"tags":[3,1,2],"other":[3,1,2]}`,
+		expectedDiff: strPtr("@ [\"other\",0]\n[\n+ 3\n  1\n@ [\"other\",3]\n  2\n- 3\n]\n"),
+	}, {
+		name:         "PathMultiset path option does not leak MULTISET to sibling array",
+		opts:         `[{"@":["tags",[]],"^":[]}]`,
+		a:            `{"tags":[1,2,3],"other":[1,2,3]}`,
+		b:            `{"tags":[3,1,2],"other":[3,1,2]}`,
+		expectedDiff: strPtr("@ [\"other\",0]\n[\n+ 3\n  1\n@ [\"other\",3]\n  2\n- 3\n]\n"),
+	}, {
+		name:         "nested array index PathOption does not leak to sibling element",
+		opts:         `[{"@":[0,"tags"],"^":["SET"]}]`,
+		a:            `[{"tags":[1,2,3]},{"tags":[1,2,3]}]`,
+		b:            `[{"tags":[3,1,2]},{"tags":[3,1,2]}]`,
+		expectedDiff: strPtr("@ [1,\"tags\",0]\n[\n+ 3\n  1\n@ [1,\"tags\",3]\n  2\n- 3\n]\n"),
 	}}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -533,6 +593,12 @@ func TestDiffOnOffOption(t *testing.T) {
 		a:           `null`,
 		b:           `"not null"`,
 		expectEmpty: true,
+	}, {
+		name:         "nested DIFF_OFF does not leak to sibling object with same key",
+		opts:         `[{"@":["config","timestamp"],"^":["DIFF_OFF"]}]`,
+		a:            `{"config":{"timestamp":"2023-01-01"},"other":{"timestamp":"2023-01-01"}}`,
+		b:            `{"config":{"timestamp":"2023-01-02"},"other":{"timestamp":"2023-01-02"}}`,
+		expectedDiff: strPtr("@ [\"other\",\"timestamp\"]\n- \"2023-01-01\"\n+ \"2023-01-02\"\n"),
 	}}
 
 	for _, c := range cases {
