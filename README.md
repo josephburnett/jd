@@ -49,7 +49,7 @@ GitHub Action:
 ```yaml
     - name: Diff A and B
       id: diff
-      uses: josephburnett/jd@v2.1.2
+      uses: josephburnett/jd@v2.5.1
       with:
         args: a.json b.json
     - name: Print the diff
