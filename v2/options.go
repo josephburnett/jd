@@ -356,10 +356,17 @@ func refine(o *options, p PathElement) *options {
 				diffingOn = false
 			}
 		case pathOption:
-			leaf := false
-			if len(o.At) < 2 {
-				leaf = true
+			if len(o.At) > 0 {
+				if p == nil {
+					// No path element has been consumed yet.
+					retain = append(retain, o)
+					continue
+				}
+				if o.At[0] != p {
+					continue
+				}
 			}
+			leaf := len(o.At) < 2
 			if len(o.At) == 2 {
 				// Apply options inferred from the path.
 				switch o.At[1].(type) {
@@ -373,10 +380,6 @@ func refine(o *options, p PathElement) *options {
 			}
 
 			if leaf {
-				if len(o.At) > 0 && o.At[0] != p {
-					// Ignore options targetting other paths.
-					continue
-				}
 				// Apply payload of options.
 				apply = append(apply, o.Then...)
 				// Also update diffing state from PathOption payload
@@ -394,14 +397,8 @@ func refine(o *options, p PathElement) *options {
 			}
 			// Retain options to be used later.
 			if !leaf {
-				var nextAt Path
-				if p == nil {
-					nextAt = o.At
-				} else {
-					nextAt = o.At[1:]
-				}
 				retain = append(retain, pathOption{
-					At:   nextAt,
+					At:   o.At[1:],
 					Then: o.Then,
 				})
 			}
