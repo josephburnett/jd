@@ -626,3 +626,15 @@ func TestReadPatchDiffElementEdgeCases(t *testing.T) {
 		t.Fatal("expected error for unsupported add value type")
 	}
 }
+
+func TestReadPatchAddRequiresValue(t *testing.T) {
+	diff, err := ReadPatchString(`[{"op":"add","path":"/status"}]`)
+	if err == nil {
+		t.Errorf("missing value produced diff %v, want an error", diff)
+	}
+	diff, err = ReadPatchString(`[{"op":"add","path":"/status","value":null}]`)
+	require.NoError(t, err)
+	require.Len(t, diff, 1)
+	require.Len(t, diff[0].Add, 1)
+	require.Equal(t, "null", diff[0].Add[0].Json())
+}

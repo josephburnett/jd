@@ -247,6 +247,23 @@ func ReadPatchFile(filename string) (Diff, error) {
 	return ReadPatchString(string(bytes))
 }
 
+func (p *patchElement) UnmarshalJSON(data []byte) error {
+	type patchElementJSON patchElement
+	type missingValue struct{}
+	decoded := patchElementJSON{Value: missingValue{}}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	if _, missing := decoded.Value.(missingValue); missing {
+		if decoded.Op == "add" {
+			return fmt.Errorf("JSON Patch add operation at %q requires a value", decoded.Path)
+		}
+		decoded.Value = nil
+	}
+	*p = patchElement(decoded)
+	return nil
+}
+
 // ReadPatchString reads a JSON Patch (RFC 6902) from a
 // string. ReadPatchString supports a subset of the specification and
 // requires a sequence of "test", "remove", "add" operations which mimics
